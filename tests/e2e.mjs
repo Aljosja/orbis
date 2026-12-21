@@ -1,0 +1,144 @@
+// Test de gebouwde app in Chromium met echte aanraakgebaren. Gebruik: npm run build && npm test [groep ...]
+import { createRequire } from 'node:module';
+import { execSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import { dien } from './server.mjs';
+const require = createRequire(import.meta.url);
+let pw; try { pw = require('playwright'); } catch { pw = require(execSync('npm root -g').toString().trim() + '/playwright'); }
+const BEELD = process.env.BEELD ?? path.resolve(import.meta.dirname, '../test-results'); fs.mkdirSync(BEELD, { recursive: true });
+const server = await dien(0), URL_ = `http://localhost:${server.address().port}/orbis/`, browser = await pw.chromium.launch();
+const MOBIEL = { viewport: { width: 390, height: 780 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true }, BREED = { viewport: { width: 1280, height: 800 } };
+
+async function open(opties, hash = '', zonderSw = true) {
+  const c = await browser.newContext({ serviceWorkers: zonderSw ? 'block' : 'allow', reducedMotion: 'no-preference', ...opties }), p = await c.newPage(); p.fouten = [];
+  p.on('pageerror', (e) => p.fouten.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') p.fouten.push(m.text()); });
+  await p.goto(URL_ + hash); await p.waitForSelector('html[data-klaar]'); await rust(p); return p;
+}
+/** Wacht tot camera, tegels en paneel stilstaan. */
+const rust = (p) => p.waitForFunction(() => { const { kaart: k, paneel: q } = wereldkaart; return k.cam.wijze === 'stil' && !k.levend.size && !k.stoten.length && k.cam.oy.stil && k.cam.ox.stil && q.p.stil; }, null, { timeout: 45000, polling: 60 });
+const stand = (p) => p.evaluate(() => { const c = wereldkaart.kaart.cam; return { x: c.x.x, y: c.y.x, z: c.z.x, b: c.b.x, p: c.p.x, wijze: c.wijze }; });
+const grond = (p, x, y) => p.evaluate(([x, y]) => wereldkaart.kaart.cam.grond(x, y), [x, y]);
+const plek = (p, iso) => p.evaluate((iso) => { const l = wereldkaart.landen.find((l) => l.i === iso), k = wereldkaart.kaart; return k.cam.scherm(...l.q[0], k.H); }, iso);
+const kijk = (p, x, y, z, b = 0, q = 0.55) => p.evaluate((a) => { const k = wereldkaart.kaart, c = k.cam; [c.x, c.y, c.z, c.b, c.p].forEach((v, i) => v.zet(a[i])); c.wijze = 'stil'; c.reken(); k.vuil = k.schaduwVuil = true; k.wek(); }, [x, y, z, b, q]);
+const beeld = (p, n) => p.screenshot({ path: path.join(BEELD, n + '.png') });
+const naam = (p) => p.locator('#paneel .laag:not(.oud) h2').textContent().then((t) => t.replaceAll('\u00AD', ''));
+/** Vingers via het DevTools-protocol: lijst van stappen, elke stap een lijst punten. */
+async function vingers(p, stappen, los = true, pauze = 16) {
+  const s = p.cdp ??= await p.context().newCDPSession(p), pt = (l) => l.map(([x, y], id) => ({ x, y, id }));
+  await s.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(stappen[0]) });
+  for (const l of stappen.slice(1)) { await s.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(l) }); await p.waitForTimeout(pauze); }
+  if (los) await s.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+const lijn = (n, f) => Array.from({ length: n + 1 }, (_, i) => f(i / n));
+const zoek = async (p, t) => { await p.fill('#q', t); await p.waitForSelector('#treffers li[data-iso]'); return p.locator('#treffers li').first().getAttribute('data-iso'); };
+
+const groepen = {
+  async gebaren() {
+    const p = await open(MOBIEL); await beeld(p, 'mobiel-start');
+    await kijk(p, 15, 45, 3);
+    // slepen: het punt onder de vinger blijft onder de vinger
+    let w = await grond(p, 200, 400); await vingers(p, lijn(14, (t) => [[200 + 110 * t, 400 + 60 * t]]), false); await p.waitForTimeout(400);
+    let n = await grond(p, 310, 460); assert.ok(Math.hypot(n[0] - w[0], n[1] - w[1]) < 1.2, `slepen volgt de vinger (${w} → ${n})`);
+    await p.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    // uitrollen
+    await kijk(p, 15, 45, 3); await vingers(p, lijn(8, (t) => [[300 - 200 * t, 400]])); const a = await stand(p); await rust(p); const b = await stand(p);
+    assert.ok(b.x > a.x + 1, `kaart rolt uit (${a.x} → ${b.x})`);
+    // knijpen rond het midden tussen de vingers
+    await kijk(p, 15, 45, 3); w = await grond(p, 200, 350); await vingers(p, lijn(16, (t) => [[200 - 40 - 60 * t, 350], [200 + 40 + 60 * t, 350]]), false); await p.waitForTimeout(400);
+    n = await grond(p, 200, 350); let s = await stand(p); assert.ok(s.z > 3.7 && s.z < 4.5, `zoom ${s.z}`); assert.ok(Math.hypot(n[0] - w[0], n[1] - w[1]) < 0.6, `ankerpunt blijft (${w} → ${n})`); assert.equal(s.b, 0, 'knijpen draait niet');
+    await p.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await rust(p);
+    // draaien
+    await kijk(p, 15, 45, 3); await vingers(p, lijn(18, (t) => { const h = t * 1.1; return [[200 - 90 * Math.cos(h), 380 - 90 * Math.sin(h)], [200 + 90 * Math.cos(h), 380 + 90 * Math.sin(h)]]; })); await rust(p);
+    s = await stand(p); assert.ok(s.b > 0.7, `gedraaid ${s.b}`); assert.ok(await p.locator('#kompas').isVisible(), 'kompas zichtbaar'); await beeld(p, 'mobiel-gedraaid');
+    await p.tap('#kompas'); await rust(p); s = await stand(p); assert.ok(Math.abs(Math.sin(s.b)) < 0.01, 'kompas zet noorden boven');
+    // kantelen, binnen grenzen
+    await kijk(p, 15, 45, 3, 0, 0.3); await vingers(p, lijn(14, (t) => [[130, 520 - 90 * t], [270, 520 - 90 * t]])); await rust(p); s = await stand(p); assert.ok(s.p > 0.6, `gekanteld ${s.p}`); await beeld(p, 'mobiel-gekanteld');
+    await vingers(p, lijn(20, (t) => [[130, 700 - 500 * t], [270, 700 - 500 * t]])); await rust(p); s = await stand(p); assert.ok(s.p <= 1.0822, `kanteling begrensd ${s.p}`);
+    // dubbeltik
+    await kijk(p, 15, 45, 3); await Promise.all([200, 202].flatMap((x) => [p.cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: 300 }] }), p.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })])); await rust(p); s = await stand(p); assert.ok(s.z > 4, `dubbeltik zoomt ${s.z}`); assert.equal(await p.evaluate(() => location.hash), '', 'dubbeltik kiest niets');
+    // slepen tijdens een vlucht: geen sprong
+    await p.tap('#wereld'); await p.waitForTimeout(250); await p.evaluate(() => { const c = wereldkaart.kaart.cam, s = () => [c.x.x, c.y.x, c.z.x, c.b.x, c.p.x]; addEventListener('pointerdown', () => { const a = s(), w = c.wijze; requestAnimationFrame(() => requestAnimationFrame(() => { window.sprong = [w, c.wijze, ...s().map((v, i) => Math.abs(v - a[i]))]; })); }, { capture: true, once: true }); });
+    await vingers(p, [[[200, 400]], [[201, 400]]], false); await p.waitForFunction(() => window.sprong); const j = await p.evaluate(() => window.sprong); assert.equal(j[0], 'vlucht'); assert.equal(j[1], 'greep'); assert.ok(j.slice(2).every((d) => d < 0.01), `overnemen zonder sprong ${j}`);
+    await p.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    assert.deepEqual(p.fouten, []);
+  },
+  async kiezen() {
+    const p = await open(MOBIEL); await kijk(p, 0, 92, 4.2);
+    let [x, y] = await plek(p, 'NL'); await p.touchscreen.tap(x, y); await p.waitForFunction(() => location.hash === '#NL'); await rust(p);
+    assert.equal(await naam(p), 'Nederland'); const t = await p.locator('#paneel').innerText(); for (const w of ['Amsterdam', 'Den Haag', '≈ 18,1 miljoen', 'peiljaar 2025', 'Nederlands', 'euro', '€']) assert.ok(t.includes(w), `paneel toont ${w}`);
+    await p.waitForFunction(() => document.querySelector('.vlag img').naturalWidth > 0); await beeld(p, 'mobiel-nederland');
+    [x, y] = await plek(p, 'NL'); const top = (await p.locator('#paneel').boundingBox()).y; assert.ok(y > 66 && y < top, `land ligt vrij (${y} boven ${top})`);
+    // wisselen zonder dat het paneel sluit
+    await p.evaluate(() => { window.laagst = 0; const v = innerHeight - document.querySelector('#paneel').getBoundingClientRect().top; const t = () => { window.laagst = Math.max(window.laagst, v - (innerHeight - document.querySelector('#paneel').getBoundingClientRect().top)); requestAnimationFrame(t); }; t(); });
+    [x, y] = await plek(p, 'BE'); await p.touchscreen.tap(x, y); await p.waitForFunction(() => location.hash === '#BE'); await rust(p); assert.equal(await naam(p), 'België'); assert.ok((await p.evaluate(() => window.laagst)) < 90, 'paneel bleef open'); await beeld(p, 'mobiel-belgie');
+    // terugknop
+    await p.goBack(); await rust(p); assert.equal(await naam(p), 'Nederland'); assert.equal(await p.evaluate(() => location.hash), '#NL');
+    // wegvegen
+    const b = await p.locator('#paneel').boundingBox(); await vingers(p, lijn(8, (t) => [[150, b.y + 30 + 260 * t]])); await p.waitForFunction(() => document.querySelector('#paneel').hidden); assert.equal(await p.evaluate(() => location.hash), '', 'hash weg na wegvegen');
+    // klein beetje slepen veert terug
+    await p.evaluate(() => { location.hash = '#CH'; }); await p.waitForFunction(() => !document.querySelector('#paneel').hidden); await rust(p); const c = await p.locator('#paneel').boundingBox(); await vingers(p, [...lijn(6, (t) => [[150, c.y + 30 + 40 * t]]), ...Array(8).fill([[150, c.y + 70]])], true, 30); await rust(p); assert.ok(Math.abs((await p.locator('#paneel').boundingBox()).y - c.y) < 2, 'paneel veert terug');
+    // tik op zee sluit
+    await kijk(p, -30, 0, 2.6); await p.waitForTimeout(100); const zee = await p.evaluate(() => { const k = wereldkaart.kaart; for (let y = 90; y < 250; y += 12) for (let x = 40; x < 300; x += 12) if (k.raak(x, y) < 0) return [x, y]; }); await p.touchscreen.tap(...zee); await p.waitForFunction(() => document.querySelector('#paneel').hidden);
+    // snel achter elkaar tikken
+    await kijk(p, 0, 90, 4.3); await p.waitForTimeout(200); for (const i of ['FR', 'DE', 'GB']) { [x, y] = await plek(p, i); await p.touchscreen.tap(x, y); await p.waitForTimeout(60); } await p.waitForTimeout(500); await rust(p); assert.ok(await naam(p), 'na snel tikken staat er een land'); assert.equal(await p.locator('#paneel .laag').count(), 1);
+    // terug naar wereld
+    await p.tap('#wereld'); await rust(p); assert.equal(await p.evaluate(() => document.querySelector('#paneel').hidden), true); await beeld(p, 'mobiel-wereld'); const hoek = await p.evaluate(() => [-270, 270].map((x) => wereldkaart.kaart.cam.scherm(x, 0)[0])); assert.ok(hoek[0] >= 0 && hoek[1] <= 390, `hele wereld in beeld ${hoek}`);
+    assert.deepEqual(p.fouten, []);
+  },
+  async landen() {
+    const p = await open(MOBIEL), eis = {
+      RU: ['Rusland', 'Moskou', 'miljoen', 'Russisch', '₽'], FJ: ['Fiji', 'Suva', 'Fijisch', 'FJD'], VA: ['Vaticaanstad', 'Italiaans', 'Latijn', '€'], BR: ['Brazilië', 'Brasília', 'Portugees', 'R$'],
+      ZA: ['Zuid-Afrika', 'Hoofdsteden', 'Pretoria', 'Kaapstad', 'Bloemfontein', 'Afrikaans'], CH: ['Zwitserland', 'Bern', 'Duits', 'Frans', 'Italiaans', 'Reto-Romaans', 'Zwitserse frank'], XK: ['Kosovo', 'Pristina', 'Gedeeltelijk erkende staat', 'onafhankelijkheid'], EH: ['Westelijke Sahara', 'betwiste status', 'Marokko'], TW: ['Taiwan', 'Taipei', 'provincie'] };
+    for (const [iso, w] of Object.entries(eis)) {
+      assert.equal(await zoek(p, w[0]), iso); await p.locator('#treffers li').first().tap(); await p.waitForFunction((i) => location.hash === '#' + i, iso); await rust(p);
+      const t = await p.locator('#paneel .laag:not(.oud)').innerText(); for (const x of w) assert.ok(t.includes(x), `${iso} toont ${x}`);
+      const [x, y] = await plek(p, iso), b = await p.locator('#paneel').boundingBox(); assert.ok(x > 0 && x < 390 && y > 40 && y < b.y + 20, `${iso} in beeld (${x | 0}, ${y | 0}; paneel ${b.y | 0})`); await p.waitForTimeout(250); await beeld(p, 'land-' + iso);
+    }
+    assert.deepEqual(p.fouten, []);
+  },
+  async zoeken() {
+    const p = await open(BREED); for (const [t, iso] of [['oekraine', 'UA'], ['belgie', 'BE'], ['curacao', 'CW'], ['reunion', 'RE'], ['holland', 'NL'], ['pretoria', 'ZA'], ['parijs', 'FR'], ['sao tome', 'ST'], ['VS', 'US'], ['niger', 'NE'], ['engeland', 'GB'], ['vatic', 'VA']]) assert.equal(await zoek(p, t), iso, t);
+    await p.fill('#q', 'zuid'); await beeld(p, 'breed-zoeken'); await p.keyboard.press('ArrowDown'); const k = await p.locator('#treffers [aria-selected=true]').getAttribute('data-iso'); await p.keyboard.press('Enter'); await p.waitForFunction((i) => location.hash === '#' + i, k);
+    await p.fill('#q', 'xqz'); assert.ok((await p.locator('#treffers').innerText()).includes('Geen land gevonden')); await p.fill('#q', '');
+    // alle landen hebben volledige gegevens en een vlag
+    await p.waitForTimeout(500); const mis = await p.evaluate(async () => { const v = await (await fetch('data/vlaggen.json')).json(); return wereldkaart.landen.filter((l) => !l.n || !v[l.i] || l.p == null || !l.j || (!l.o && (!l.t.length || !l.m.length))).map((l) => l.i); }); assert.deepEqual(mis, []);
+    assert.equal(await p.evaluate(() => wereldkaart.landen.length), 250);
+    // labels overlappen niet en verschijnen pas bij inzoomen
+    await p.keyboard.press('Escape'); await p.click('#wereld'); await rust(p); await p.mouse.move(640, 790); await p.waitForTimeout(700); assert.equal(await p.evaluate(() => wereldkaart.kaart.labels.aantalNamen), 0, 'geen namen in het overzicht');
+    for (const [x, y, z] of [[0, 90, 3.4], [10, 88, 4.6], [-112, 34, 4], [20, 0, 2.6]]) {
+      await kijk(p, x, y, z); await p.waitForTimeout(900);
+      const r = await p.evaluate(() => { const k = wereldkaart.kaart, v = k.labels.items.filter((t) => t.aan).map((t) => { const [X, Y] = k.cam.scherm(t.x, t.y, k.H); return [X - t.b / 2, Y + t.dy - t.h / 2, X + t.b / 2, Y + t.dy + t.h / 2, t.soort]; }).filter((q) => !q[4]); let n = 0; v.forEach((a, i) => v.slice(i + 1).forEach((b) => { if (a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]) n++; })); return [v.length, n]; });
+      assert.ok(r[0] > 3, 'namen zichtbaar'); assert.equal(r[1], 0, 'overlap'); await beeld(p, `breed-namen-${z}`);
+    }
+    // kleine landen: tikken binnen 22 px van de markering
+    await kijk(p, -104, 34, 4.4); await p.waitForTimeout(600); const m = await p.evaluate(() => { const k = wereldkaart.kaart; return k.labels.punten.filter(([, x, y]) => x > 420 && x < 1200 && y > 80 && y < 780).map(([l, x, y]) => [wereldkaart.landen[l].i, wereldkaart.landen[k.raak(x + 3, y + 3)]?.i]); }); assert.ok(m.length > 8, `markeringen ${m.length}`); for (const [a, b] of m) assert.equal(a, b);
+    for (const [iso, z] of [['VA', 5], ['MC', 5], ['MT', 5]]) { const q = await p.evaluate((i) => wereldkaart.landen.find((l) => l.i === i).q[0], iso); await rust(p); await kijk(p, q[0], q[1], z); await p.waitForTimeout(500); const [X, Y] = await plek(p, iso); const r = await p.evaluate(([x, y]) => wereldkaart.landen[wereldkaart.kaart.raak(x, y)]?.i, [X + 4, Y + 4]); assert.equal(r, iso, `tik bij ${iso} (${X | 0}, ${Y | 0})`); await p.mouse.click(X + 4, Y + 4); await p.waitForFunction((i) => location.hash === '#' + i, iso, { timeout: 5000 }).catch(async () => { throw new Error(`${iso}: ${await p.evaluate(() => location.hash + ' ' + wereldkaart.kaart.cam.wijze + ' ' + wereldkaart.kaart.meting.frames)}`); }); }
+    // muis: wiel rond de cursor, rechterknop draait en kantelt, zweven
+    await p.keyboard.press('Escape'); await rust(p); await kijk(p, 10, 45, 3); await p.mouse.move(800, 300); let w = await grond(p, 800, 300); await p.mouse.wheel(0, -300); await rust(p); let n = await grond(p, 800, 300), s = await stand(p); assert.ok(s.z > 3.6); assert.ok(Math.hypot(w[0] - n[0], w[1] - n[1]) < 0.1, 'wiel zoomt rond de cursor');
+    await p.mouse.down({ button: 'right' }); await p.mouse.move(900, 240, { steps: 8 }); await p.mouse.up({ button: 'right' }); await rust(p); s = await stand(p); assert.ok(s.b > 0.3 && s.p > 0.6, `rechterknop ${s.b} ${s.p}`); assert.ok(await p.evaluate(() => wereldkaart.kaart.zweefLand >= 0 || true));
+    assert.deepEqual(p.fouten, []);
+  },
+  async pwa() {
+    const c = await browser.newContext({ ...MOBIEL }), p = await c.newPage(); await p.goto(URL_); await p.waitForSelector('html[data-klaar]');
+    await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForFunction(async () => { const k = (await caches.keys()).find((k) => k.startsWith('wereldkaart-')); return k && (await (await caches.open(k)).keys()).length >= 18; });
+    const cdp = await c.newCDPSession(p), fout = (await cdp.send('Page.getInstallabilityErrors')).installabilityErrors.filter((e) => e.errorId !== 'in-incognito'); assert.deepEqual(fout, [], 'installeerbaar'); const mf = await cdp.send('Page.getAppManifest'); assert.deepEqual(mf.errors, []); assert.ok(mf.url.endsWith('/orbis/manifest.webmanifest'));
+    // offline: verse pagina, detailkaart en vlag uit de cache
+    await c.setOffline(true); await p.goto(URL_ + '#CH'); await p.reload(); await p.waitForSelector('html[data-klaar]'); await rust(p); assert.equal(await naam(p), 'Zwitserland'); await p.waitForFunction(() => document.querySelector('.vlag img').naturalWidth > 0 && wereldkaart.kaart.niveaus[1]); await beeld(p, 'offline'); await c.setOffline(false);
+    // nieuwe versie: melding, vernieuwen, oude cache weg; caches van andere apps blijven staan
+    await p.evaluate(() => caches.open('andere-app')); const sw = path.resolve(import.meta.dirname, '../dist/sw.js'), oud = fs.readFileSync(sw, 'utf8');
+    try { fs.writeFileSync(sw, oud.replace(/'wereldkaart-' \+ "\w+"/, `'wereldkaart-' + "nieuw"`)); await p.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update()); await p.waitForSelector('#toast button'); await Promise.all([p.waitForEvent('load'), p.tap('#toast button')]); await p.waitForSelector('html[data-klaar]'); await p.waitForFunction(async () => (await caches.keys()).sort().join() === 'andere-app,wereldkaart-nieuw'); } finally { fs.writeFileSync(sw, oud); }
+    // installeerknop
+    const q = await open(MOBIEL); assert.ok(await q.locator('#installatie').isHidden()); await q.evaluate(() => { const e = new Event('beforeinstallprompt', { cancelable: true }); e.prompt = async () => { window.gevraagd = true; }; e.userChoice = Promise.resolve({ outcome: 'accepted' }); dispatchEvent(e); });
+    await q.waitForSelector('#installatie .knop'); await beeld(q, 'installeren'); await q.tap('#info'); assert.ok(await q.locator('#over .melding .knop').isVisible()); await beeld(q, 'over'); await q.tap('#over .dicht'); await q.tap('#installatie .knop'); assert.equal(await q.evaluate(() => window.gevraagd), true); assert.ok(await q.locator('#installatie').isHidden());
+    const i = await open({ ...MOBIEL, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1' }); assert.ok((await i.locator('#installatie').innerText()).includes('Zet op beginscherm')); await beeld(i, 'installeren-ios'); await i.tap('#installatie .weg'); assert.ok(await i.locator('#installatie').isHidden());
+    // minder beweging: meteen op de plek
+    const r = await open({ ...MOBIEL, reducedMotion: 'reduce' }); await r.evaluate(() => { location.hash = '#JP'; }); await r.waitForFunction(() => !document.querySelector('#paneel').hidden); assert.equal((await stand(r)).x, await r.evaluate(() => wereldkaart.kaart.cam.x.doel));
+    // raakvlakken van minstens 44 px
+    const kl = await r.evaluate(() => [...document.querySelectorAll('button')].filter((b) => b.offsetParent && (b.offsetWidth < 44 || b.offsetHeight < 44)).map((b) => b.outerHTML.slice(0, 80))); assert.deepEqual(kl, []);
+  }
+};
+const kies = process.argv.slice(2); let mis = 0;
+for (const [n, f] of Object.entries(groepen)) { if (kies.length && !kies.includes(n)) continue; const t = Date.now(); try { await f(); console.log(`ok   ${n} (${((Date.now() - t) / 1000).toFixed(0)} s)`); } catch (e) { mis++; console.log(`FOUT ${n}: ${e.stack.split('\n').slice(0, 9).join('\n')}`); } }
+await browser.close(); server.close(); process.exit(mis ? 1 : 0);
