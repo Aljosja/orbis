@@ -1,0 +1,28 @@
+# Plan: Wereldkaart
+
+Een PWA met een tastbare 2,5D-wereldkaart: elk land is een tegel op een bord. Nederlands, offline, op GitHub Pages.
+
+## Keuzes
+
+| Onderwerp | Keuze | Waarom |
+|---|---|---|
+| Tekenen | Eigen, kleine WebGL2-renderer in TypeScript, geen three.js | Alle landen zitten in één vertexbuffer; de stand per land (hoogte, gloed, kleur) zit in een kleine textuur. Dat geeft een handvol draw calls en scheelt ruim 100 kB aan bibliotheek |
+| Projectie | Equal Earth, middenmeridiaan 11° O | Oppervlaktegetrouw; de naad loopt door de Beringstraat, dus Rusland en Fiji blijven heel |
+| Grenzen | Natural Earth 1:10m, ISO-variant, plus Kosovo | Eén consequente regel: ISO 3166-1 bepaalt wat een eigen tegel krijgt |
+| Detailniveaus | Twee, beide vereenvoudigd uit dezelfde 10m-topologie | Overzicht laadt snel; detail komt pas bij inzoomen; geen spleten tussen buren |
+| Landgegevens | world-countries + CLDR + Wereldbank + Natural Earth, met nagelopen correcties | De bronnen zijn op punten verouderd; correcties staan apart en zijn controleerbaar |
+| Beweging | Eén veermodel voor camera, tegels, paneel en labels | Altijd te onderbreken met behoud van snelheid |
+| Schaduw | Silhouetten naar een kleine buffer op kwart resolutie, vervaagd | Zacht, op elk zoomniveau, twee goedkope passes |
+| Labels | Tekstatlas, één draw call | Geen DOM-werk tijdens slepen |
+| Installeerknop | Aanpak van Charitas en Etymos | Event vroeg opvangen, kaartje op het startscherm en in Over; stappen voor iOS |
+| Publiceren | GitHub Actions naar Pages vanaf `main` | Zelfde workflow als de andere repo's |
+
+## Stappen
+
+1. Datascript: grenzen, gegevens, vlaggen, controle en rapport.
+2. Renderer, camera en gebaren.
+3. Paneel, zoeken, routing, Over-scherm.
+4. Logo, iconen, thema's.
+5. Service worker, installeren, offline.
+6. Playwright-tests, schermafbeeldingen beoordelen, prestaties meten.
+7. Publiceren en de live site controleren.

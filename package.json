@@ -1,0 +1,28 @@
+{
+  "name": "wereldkaart",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Interactieve 2,5D-wereldkaart als PWA",
+  "license": "MIT",
+  "scripts": {
+    "data": "node scripts/build-data.mjs"
+  },
+  "devDependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^5.3.2",
+    "@fontsource-variable/familjen-grotesk": "^5.3.1",
+    "cldr-localenames-full": "^49.0.0",
+    "cldr-numbers-full": "^49.0.0",
+    "earcut": "^3.2.5",
+    "flag-icons": "^7.9.0",
+    "polygon-clipping": "^0.15.7",
+    "polylabel": "^2.1.0",
+    "svgo": "^4.1.0",
+    "topojson-client": "^3.1.0",
+    "topojson-server": "^3.0.1",
+    "topojson-simplify": "^3.0.3",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "world-countries": "^5.1.0"
+  }
+}
