@@ -6,10 +6,15 @@
   "description": "Interactieve 2,5D-wereldkaart als PWA",
   "license": "MIT",
   "scripts": {
-    "data": "node scripts/build-data.mjs"
+    "data": "node scripts/build-data.mjs",
+    "icons": "node scripts/icons.mjs",
+    "dev": "vite",
+    "controle": "tsc",
+    "build": "tsc && vite build && node scripts/sw.mjs",
+    "preview": "node tests/server.mjs",
+    "test": "node tests/e2e.mjs"
   },
   "devDependencies": {
-    "@fontsource-variable/bricolage-grotesque": "^5.3.2",
     "@fontsource-variable/familjen-grotesk": "^5.3.1",
     "cldr-localenames-full": "^49.0.0",
     "cldr-numbers-full": "^49.0.0",
