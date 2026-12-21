@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-visual">
+<title>Wereldkaart</title>
+<meta name="description" content="Een tastbare wereldkaart: sleep, kantel en tik op een land voor hoofdstad, inwoners, talen en munt.">
+<meta name="theme-color" content="#d9d5e3">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Wereldkaart">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<script>try{const t=localStorage.getItem('wereldkaart.thema');if(t)document.documentElement.dataset.thema=t}catch{}</script>
+<script type="module" src="/src/main.ts"></script>
+</head>
+<body>
+<canvas id="kaart" tabindex="0" role="application" aria-label="Wereldkaart. Sleep om te verschuiven, tik op een land voor gegevens. Alle landen zijn ook via het zoekveld te vinden." aria-describedby="hulp"></canvas>
+<p id="hulp" class="sr">Pijltjestoetsen verschuiven de kaart, plus en min zoomen, Enter kiest het land in het midden.</p>
+
+<header id="balk">
+  <div id="zoek" role="search">
+    <img src="/icons/logo.svg" alt="" width="36" height="36">
+    <input id="q" type="text" inputmode="search" enterkeyhint="search" placeholder="Zoek een land of hoofdstad" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="treffers" aria-autocomplete="list" aria-label="Zoek een land of hoofdstad">
+    <button id="wis" type="button" aria-label="Zoekveld leegmaken" hidden><svg viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
+    <ul id="treffers" role="listbox" aria-label="Gevonden landen" hidden></ul>
+  </div>
+  <button id="info" class="rond" type="button" aria-label="Over Wereldkaart en instellingen"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.1"/></svg></button>
+</header>
+
+<div id="knoppen">
+  <button id="kompas" class="rond" type="button" aria-label="Noorden boven" hidden><svg viewBox="0 0 24 24"><path class="noord" d="M12 3.5 15.5 12h-7Z"/><path class="zuid" d="M12 20.5 15.5 12h-7Z"/></svg></button>
+  <button id="wereld" class="rond" type="button" aria-label="Terug naar wereld"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17"/></svg></button>
+</div>
+
+<div id="installatie" hidden></div>
+<section id="paneel" aria-label="Landgegevens" aria-live="polite" hidden></section>
+<div id="toast" role="status" hidden></div>
+<dialog id="over" aria-labelledby="over-titel"></dialog>
+<noscript><p style="padding:24px">Wereldkaart heeft JavaScript nodig.</p></noscript>
+</body>
+</html>

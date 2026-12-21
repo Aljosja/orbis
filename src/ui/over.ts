@@ -1,0 +1,23 @@
+import { KRUIS, melding } from './installeren';
+const link = (u: string, t: string) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`;
+export function overInhoud(thema: string) {
+  const k = (w: string, t: string) => `<label><input type="radio" name="thema" value="${w}"${thema === w ? ' checked' : ''}>${t}</label>`;
+  return `<button type="button" class="dicht" data-doe="dicht" aria-label="Sluiten">${KRUIS}</button>
+<h2 id="over-titel"><img src="${import.meta.env.BASE_URL}icons/logo.svg" alt="" width="42" height="42">Wereldkaart</h2>
+<p style="margin-top:8px">250 landen en gebieden als tegels op een bord. De hele kaart werkt ook zonder internet.</p>
+${melding()}
+<h3>Weergave</h3><fieldset class="keuze" aria-label="Weergave">${k('auto', 'Automatisch')}${k('licht', 'Licht')}${k('donker', 'Donker')}</fieldset>
+<h3>Bediening</h3><ul><li>Sleep met één vinger, knijp om te zoomen, dubbeltik om in te zoomen.</li><li>Draai met twee vingers, of schuif ze samen omhoog of omlaag om te kantelen.</li><li>Met de muis: het wiel zoomt, slepen met de rechterknop of met Ctrl draait en kantelt.</li><li>Met het toetsenbord: pijltjes, plus, min en Enter. Met / ga je naar het zoekveld.</li></ul>
+<h3>Betwiste gebieden</h3><p>De kaart volgt één regel: een gebied met een eigen ISO 3166-1-code krijgt een eigen tegel. Kosovo staat er ook apart op, met de voorlopige code XK. Gebieden zonder eigen code, zoals Somaliland, Noord-Cyprus en Transnistrië, horen bij het land waar de ISO ze onder laat vallen.</p>
+<p>Betwiste grensgebieden staan bij het land dat ze bestuurt, behalve waar de Verenigde Naties dat uitdrukkelijk niet erkennen: de Krim staat bij Oekraïne, de Golan bij Syrië en Oost-Jeruzalem bij Palestina. Bij betwiste landen staat een korte toelichting. De kaart neemt geen standpunt in.</p>
+<h3>Bronnen en licenties</h3><ul>
+<li>Grenzen en meren: ${link('https://www.naturalearthdata.com/', 'Natural Earth')} 5.1.2, publiek domein.</li>
+<li>Inwoners: ${link('https://data.worldbank.org/indicator/SP.POP.TOTL', 'Wereldbank, World Development Indicators')}, peiljaar 2025, CC BY 4.0, via ${link('https://datahub.io/core/population', 'DataHub')}. Voor 34 gebieden zonder cijfer van de Wereldbank: schattingen van Natural Earth uit 2011 tot en met 2021. Alle aantallen zijn afgerond.</li>
+<li>Hoofdsteden, talen en munten: ${link('https://github.com/mledoze/countries', 'mledoze/countries')} 5.1, ${link('https://opendatacommons.org/licenses/odbl/1-0/', 'ODbL 1.0')}, nagelopen en aangepast in december 2026. Het samengestelde gegevensbestand valt daarom ook onder de ODbL.</li>
+<li>Nederlandse namen: ${link('https://cldr.unicode.org/', 'Unicode CLDR')} 49, Unicode License v3.</li>
+<li>Vlaggen: ${link('https://flagicons.lipis.dev/', 'flag-icons')} 7.9, MIT. Alle vlaggen staan in de verhouding 4:3; in het echt verschilt die per land.</li>
+<li>Letter: ${link('https://github.com/Familjen/Familjen-Grotesk', 'Familjen Grotesk')}, SIL Open Font License 1.1.</li>
+<li>Driehoeken: ${link('https://github.com/mapbox/earcut', 'earcut')}, ISC.</li></ul>
+<p>De volledige licentieteksten van vlaggen, letter en overige onderdelen staan in <a href="${import.meta.env.BASE_URL}licenties.txt" target="_blank">licenties.txt</a>.</p>
+<p>Projectie: Equal Earth. Landen staan in de juiste verhouding qua oppervlak. Broncode: ${link('https://github.com/Aljosja/orbis', 'github.com/Aljosja/orbis')}.</p>`;
+}
