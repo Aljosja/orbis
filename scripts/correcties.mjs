@@ -22,19 +22,22 @@ export const ALIAS = {
 /** Hoofdsteden in het Nederlands. Een lijst van [naam, rol] als er meer zijn of als uitleg nodig is. */
 export const HOOFDSTEDEN = {
   AF: 'Kabul', AG: "Saint John's", AM: 'Jerevan', AO: 'Luanda', AQ: null, AT: 'Wenen', AZ: 'Bakoe', BE: 'Brussel', BV: null, CC: 'West Island',
-  BJ: [['Porto-Novo', 'officieel'], ['Cotonou', 'regeringszetel']],
+  BJ: [['Porto-Novo'], ['Cotonou', 'regeringszetel']],
   BO: [['Sucre', 'grondwettelijk'], ['La Paz', 'regeringszetel']],
   BQ: [['Kralendijk', 'Bonaire'], ['Oranjestad', 'Sint Eustatius'], ['The Bottom', 'Saba']],
-  CH: 'Bern', CI: [['Yamoussoukro', 'officieel'], ['Abidjan', 'regeringszetel']], CN: 'Peking', CU: 'Havana', CY: 'Nicosia', CZ: 'Praag', DE: 'Berlijn', DK: 'Kopenhagen',
-  DZ: 'Algiers', EG: 'Caïro', EH: [['El Aaiún', 'grootste stad']], ET: 'Addis Abeba', FR: 'Parijs', GB: 'Londen', GE: 'Tbilisi', GG: 'Saint Peter Port', GQ: [['Ciudad de la Paz', 'officieel sinds 2026'], ['Malabo', 'regering verhuist nog']],
+  CH: 'Bern', CI: [['Yamoussoukro'], ['Abidjan', 'regeringszetel']], CN: 'Peking', CU: 'Havana', CY: 'Nicosia', CZ: 'Praag', DE: 'Berlijn', DK: 'Kopenhagen',
+  DZ: 'Algiers', EG: 'Caïro', EH: 'El Aaiún', ET: 'Addis Abeba', FR: 'Parijs', GB: 'Londen', GE: 'Tbilisi', GG: 'Saint Peter Port', GQ: [['Ciudad de la Paz', 'officieel sinds 2026'], ['Malabo', 'regering verhuist nog']],
   GR: 'Athene', GS: 'King Edward Point', GT: 'Guatemala-Stad', GU: 'Hagåtña', HK: null, HM: null, HT: 'Port-au-Prince', HU: 'Boedapest', IL: [['Jeruzalem', 'status betwist']], IN: 'New Delhi', IO: null, IQ: 'Bagdad', IR: 'Teheran',
   IS: 'Reykjavik', IT: 'Rome', JP: 'Tokio', KI: 'Zuid-Tarawa', KW: 'Koeweit-Stad', KZ: 'Astana', LK: [['Sri Jayewardenepura Kotte', 'parlement'], ['Colombo', 'regering']], LU: 'Luxemburg', MO: null, MC: 'Monaco',
-  MM: 'Naypyidaw', MN: 'Ulaanbaatar', MS: [['Plymouth', 'officieel, verlaten'], ['Brades', 'bestuur']], MX: 'Mexico-Stad', MY: [['Kuala Lumpur', 'officieel'], ['Putrajaya', 'regeringszetel']], NL: [['Amsterdam', 'officieel'], ['Den Haag', 'regeringszetel']],
-  NR: [['Yaren', 'regeringszetel']], OM: 'Masqat', PA: 'Panama-Stad', PF: 'Papeete', PL: 'Warschau', PS: [['Oost-Jeruzalem', 'opgeëist'], ['Ramallah', 'bestuur']], PT: 'Lissabon', RO: 'Boekarest', RS: 'Belgrado', RU: 'Moskou', SA: 'Riyad',
+  MM: 'Naypyidaw', MN: 'Ulaanbaatar', MS: [['Plymouth', 'officieel, verlaten'], ['Brades', 'bestuur']], MX: 'Mexico-Stad', MY: [['Kuala Lumpur'], ['Putrajaya', 'regeringszetel']], NL: [['Amsterdam'], ['Den Haag', 'regeringszetel']],
+  NR: 'Yaren', OM: 'Masqat', PA: 'Panama-Stad', PF: 'Papeete', PL: 'Warschau', PS: [['Oost-Jeruzalem', 'opgeëist'], ['Ramallah', 'bestuur']], PT: 'Lissabon', RO: 'Boekarest', RS: 'Belgrado', RU: 'Moskou', SA: 'Riyad',
   SD: 'Khartoem', SM: 'San Marino', SO: 'Mogadishu', SY: 'Damascus', SZ: [['Mbabane', 'bestuur'], ['Lobamba', 'koning en parlement']], TD: "N'Djamena", TF: null, TK: null, TM: 'Asjchabad', TN: 'Tunis', TW: 'Taipei', UA: 'Kyiv (Kiev)',
-  UM: null, US: 'Washington D.C.', UZ: 'Tasjkent', VA: 'Vaticaanstad', XK: 'Pristina', YE: [['Sanaa', 'officieel'], ['Aden', 'tijdelijke regeringszetel']],
+  UM: null, US: 'Washington D.C.', UZ: 'Tasjkent', VA: 'Vaticaanstad', XK: 'Pristina', YE: [['Sanaa'], ['Aden', 'tijdelijke regeringszetel']],
   ZA: [['Pretoria', 'regering'], ['Kaapstad', 'parlement'], ['Bloemfontein', 'rechterlijke macht']], TO: "Nuku'alofa", MV: 'Malé', KP: 'Pyongyang', BN: 'Bandar Seri Begawan', MD: 'Chisinau', LB: 'Beiroet', IM: 'Douglas', PW: 'Ngerulmud'
 };
+
+/** Kopje boven de plaatsen, als dat niet gewoon 'Hoofdstad' is. */
+export const KOPJE = { ZA: 'Hoofdsteden', SZ: 'Hoofdsteden', LK: 'Hoofdsteden', BQ: 'Hoofdplaatsen', EH: 'Grootste stad', NR: 'Regeringszetel' };
 
 /** Talen: officiële talen eerst, daarna veelgesproken talen waar de bron alleen de bestuurstaal noemt. */
 export const TALEN = {

@@ -135,7 +135,7 @@ const maten = vormen.map((ps) => ps.map((p) => Math.abs(opp(ringVan(p[0], vol)))
 const klein = new Set(); // bogen van kleine landen houden al hun punten
 vormen.forEach((ps, l) => { if (Math.max(...maten[l]) < 0.6) ps.forEach((p) => p.flat().forEach((i) => klein.add(i < 0 ? ~i : i))); });
 
-const NIVEAUS = [{ naam: 'kaart-0', tol: 0.012, eiland: 0.035, kleinTol: 0.0008 }, { naam: 'kaart-1', tol: 0.0004, eiland: 0.0004, kleinTol: 0.00001 }];
+const NIVEAUS = [{ naam: 'kaart-0', tol: 0.018, eiland: 0.05, kleinTol: 0.0008 }, { naam: 'kaart-1', tol: 0.0004, eiland: 0.0004, kleinTol: 0.00001 }];
 const STAP = 0.0005;
 class Schrijver {
   b = [];
@@ -223,7 +223,7 @@ const landen = codes.map((iso, l) => {
   if (groot < 1.2) for (const q of ps.slice(1)) { const b = doos(q.r[0]), z = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]; if (merk.length < 4 && q.m > groot * 0.04 && merk.every((o) => Math.hypot(o[0] - z[0], o[1] - z[1]) > 5)) merk.push(z); }
   const f3 = (n) => Math.round(n * 1000) / 1000;
   return {
-    i: iso, n: naam, a: C.ALIAS[iso], s: C.STATUS[iso], r: C.REGIO[c.subregion] ?? (fout.push(`${iso}: regio ${c.subregion}`), ''), h, p: pop[0], j: pop[1], b: wb ? 1 : 0, o: C.ONBEWOOND.includes(iso) ? 1 : undefined,
+    i: iso, n: naam, a: C.ALIAS[iso], s: C.STATUS[iso], r: C.REGIO[c.subregion] ?? (fout.push(`${iso}: regio ${c.subregion}`), ''), h, c: C.KOPJE[iso], p: pop[0], j: pop[1], b: wb ? 1 : 0, o: C.ONBEWOOND.includes(iso) ? 1 : undefined,
     t, m, u: C.TOELICHTING[iso], k: 0, v: [f3(kader[0]), f3(kader[1]), f3(kader[2]), f3(kader[3])], g: +groot.toPrecision(3), q: merk.map((z) => z.map(f3))
   };
 });
