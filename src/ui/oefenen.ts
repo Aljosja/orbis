@@ -60,12 +60,12 @@ export class Oefenen {
   start() {
     const { k } = this, kaart = this.o.kaart(); this.vragen = L.ronde(k.vorm, k.regio, k.niveau); if (!this.vragen.length) return;
     this.nr = 0; this.mis = []; this.voor = new Map(this.vragen.map((t) => [t.i, L.lagen(t.i)])); if (!this.bezig) { this.bezig = true; this.o.begin(); }
-    this.el.hidden = false; this.el.className = ''; if (kaart) { kaart.zetKlei(false); kaart.geheim = true; kaart.zetDeling(L.isRegio(k.regio) ? 'uit' : opIso.get(k.regio)!); }
+    this.el.hidden = false; this.el.className = ''; if (kaart) { kaart.zetKlei(false); kaart.zetDeling(L.isRegio(k.regio) ? 'uit' : opIso.get(k.regio)!); }
     this.vraag(true);
   }
   stop() {
     if (!this.bezig) return; this.bezig = this.open = false; clearTimeout(this.klok); this.el.hidden = true; const kaart = this.o.kaart();
-    if (kaart) { kaart.geheim = false; kaart.kies(-1); kaart.zetKlei(false); kaart.zetDeling('auto'); } this.glazuur();
+    if (kaart) { kaart.zetGeheim(false); kaart.kies(-1); kaart.zetKlei(false); kaart.zetDeling('auto'); } this.glazuur();
   }
   overzicht() {
     const kaart = this.o.kaart(), { k } = this; if (!kaart) return;
@@ -78,7 +78,7 @@ export class Oefenen {
     this.boven.hidden = false; this.boven.innerHTML = `<div class="gang"><ol aria-label="Vraag ${this.nr + 1} van ${this.vragen.length}">${this.vragen.map((t, i) => `<li class="${i < this.nr ? (this.mis.includes(t) ? 'fout' : 'goed') : i === this.nr ? 'nu' : ''}"></li>`).join('')}</ol><button type="button" data-doe="stop" aria-label="Stoppen met oefenen">${KRUIS}</button></div><p>${label}</p>${groot}`;
   }
   private vraag(eerste = false) {
-    const t = this.vragen[this.nr], { k } = this, kaart = this.o.kaart(), n = `<h2 tabindex="-1">${esc(t.n)}</h2>`; this.open = true; kaart?.kies(-1);
+    const t = this.vragen[this.nr], { k } = this, kaart = this.o.kaart(), n = `<h2 tabindex="-1">${esc(t.n)}</h2>`; this.open = true; kaart?.zetGeheim(true); kaart?.kies(-1);
     if (k.vorm === 'vind') { this.kop('Waar ligt', n); this.onder.innerHTML = '<button type="button" class="licht" data-doe="weet">Weet ik niet</button>'; }
     else {
       const o = L.opties(k.vorm, t, k.regio, k.niveau);
@@ -99,8 +99,8 @@ export class Oefenen {
     const ander = iso ? tegels[opIso.get(iso)!] : null, tekst = goed ? 'Goed!' : k.vorm === 'vind' ? (ander ? `Dat is ${ander.n}. ${t.n} ligt hier.` : `${t.n} ligt hier.`) : k.vorm === 'steden' ? `Het is ${L.stad(t)}.` : k.vorm === 'herken' ? `Dit is de vlag van ${t.n}.` : ander ? `Dat is de vlag van ${ander.n}.` : '';
     const balk = `<div class="terug ${goed ? 'goed' : 'fout'}"><p role="status">${goed ? VINK : ''}${esc(tekst)}</p><button type="button" class="knop" data-doe="verder">${this.nr + 1 < this.vragen.length ? 'Volgende' : 'Uitslag'}</button></div>`;
     if (k.vorm === 'vind') this.onder.innerHTML = balk; else this.onder.insertAdjacentHTML('beforeend', balk);
-    this.ruimte(); this.ver = !goed || k.vorm === 'herken'; if (k.vorm === 'vind' || k.vorm === 'herken') kaart?.kies(nr, this.ver);
-    if (goed) this.klok = window.setTimeout(() => this.verder(), k.vorm === 'herken' ? 2200 : 1300); else this.onder.querySelector<HTMLElement>('.knop')?.focus({ preventScroll: true });
+    this.ruimte(); kaart?.zetGeheim(false, true); this.ver = !goed || k.vorm === 'herken'; if (k.vorm === 'vind' || k.vorm === 'herken') kaart?.kies(nr, this.ver, 1.5);
+    if (goed) this.klok = window.setTimeout(() => this.verder(), k.vorm === 'herken' ? 2600 : 2000); else this.onder.querySelector<HTMLElement>('.knop')?.focus({ preventScroll: true });
   }
   private verder() { clearTimeout(this.klok); if (this.open || !this.bezig) return; if (++this.nr < this.vragen.length) this.vraag(); else this.uitslag(); }
 
@@ -109,7 +109,7 @@ export class Oefenen {
     const plaatje = (t: Tegel) => (!isDeel(t) || EIGEN_VLAG.has(t.i) ? this.img(t) : '');
     this.el.className = 'uitslag'; this.boven.hidden = true; this.onder.innerHTML = `<div class="blad"><h2 tabindex="-1">${goed} van de ${n} goed</h2><p>${meer ? `${meer} ${meer === 1 ? 'tegel kreeg' : 'tegels kregen'} een nieuwe laag glazuur.` : goed ? 'Deze tegels waren al helemaal geglazuurd.' : 'De volgende ronde beginnen we met deze.'}${nieuw.length ? ` <b>Ontdekt: ${esc(nieuw.map((t) => t.n).join(', '))}.</b>` : ''}</p>
 ${this.mis.length ? `<h3>Nog eens bekijken</h3><ul>${this.mis.map((t) => `<li>${plaatje(t)}<span>${esc(t.n)}${this.k.vorm === 'steden' ? `<small>${esc(L.stad(t)!)}</small>` : ''}</span></li>`).join('')}</ul>` : ''}<div class="rij"><button type="button" class="knop" data-doe="nog">Nog een ronde</button><button type="button" class="licht" data-doe="stop">Klaar</button></div></div>`;
-    if (kaart) { kaart.geheim = false; kaart.kies(-1); kaart.zetKlei(true); } this.ruimte(); this.overzicht(); setTimeout(() => this.glazuur(), 900); this.onder.querySelector<HTMLElement>('h2')!.focus({ preventScroll: true });
+    if (kaart) { kaart.zetGeheim(false); kaart.kies(-1); kaart.zetKlei(true); } this.ruimte(); this.overzicht(); setTimeout(() => this.glazuur(), 900); this.onder.querySelector<HTMLElement>('h2')!.focus({ preventScroll: true });
   }
   /** Zet het glazuur op de kaart gelijk met wat er geleerd is. */
   glazuur(direct = false) { const k = this.o.kaart(); if (!k) return; tegels.forEach((t, i) => k.zetGlans(i, L.lagen(t.i) / L.LAGEN, direct)); k.wek(); }

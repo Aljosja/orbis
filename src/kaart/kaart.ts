@@ -21,7 +21,7 @@ export class Kaart {
   private lift: Veer[]; private gloed: Veer[]; private glans: Veer[];
   /** Uit elkaar gevallen landen, met hoe ver het kleurverschil tussen de stukken al zichtbaar is. */ private open = new Map<number, Veer>();
   /** Tegels die getekend worden: gesloten landen en de stukken van open landen; en per nummer hoeveel er tot daar niet meedoen. */ private zichtbaar: number[] = []; private weggelaten = new Uint16Array(BREED + 1);
-  /** 'auto': landen vallen uiteen bij inzoomen of kiezen; 'uit': nooit; een nummer: alleen dat land. */ deling: 'auto' | 'uit' | number = 'auto'; /** Verberg namen tijdens het oefenen. */ geheim = false;
+  /** 'auto': landen vallen uiteen bij inzoomen of kiezen; 'uit': nooit; een nummer: alleen dat land. */ deling: 'auto' | 'uit' | number = 'auto'; /** Verberg namen tijdens het oefenen. */ geheim = false; private buurt = false; private zoekPlek = false;
   private klei = new Veer(0, 5, 1, 0.002); private laden: (Promise<void> | undefined)[] = [];
   private levend = new Set<number>(); private stoten: { t: number; land: number; v: number }[] = [];
   private staat = new Float32Array(BREED * 2 * 4); private staatTex!: WebGLTexture; private staatVuil = true;
@@ -159,17 +159,18 @@ export class Kaart {
   }
   private druk(l: number) { const v = this.drukLand; if (v === l) return; this.drukLand = l; if (v >= 0) this.naar(v); if (l >= 0) this.naar(l); }
   private zweef(l: number) { const v = this.zweefLand; if (v === l) return; this.zweefLand = l; if (v >= 0) this.naar(v); if (l >= 0) this.naar(l); this.el.style.cursor = l >= 0 ? 'pointer' : ''; }
-  kies(l: number, vlieg = true) {
+  /** 'ruim' groter dan 1 laat meer van de omgeving zien. */
+  kies(l: number, vlieg = true, ruim = 1) {
     const v = this.gekozen; this.gekozen = l; if (v >= 0 && v !== l) this.naar(v);
     this.deel(); if (l < 0) return; this.naar(l);
-    if (vlieg) this.vliegNaar(l);
+    if (vlieg) this.vliegNaar(l, ruim);
   }
-  vliegNaar(l: number) {
+  vliegNaar(l: number, ruim = 1) {
     const { v, q } = tegels[l], stuk = ouder[l] >= 0, { cam, vrij } = this, w = v[2] - v[0], h = v[3] - v[1], W = cam.W - vrij.l - vrij.r, H = cam.H - vrij.o - vrij.b;
     const min = stuk ? 1.6 : 4.5; let mx = (v[0] + v[2]) / 2, my = (v[1] + v[3]) / 2;
     if (Math.max(w, h) < min) [mx, my] = q[0];
     cam.p.doel = Math.max(cam.p.x, KANTEL * 0.8);
-    cam.vlieg(mx, my, Math.min(cam.passend(Math.max(w, min), Math.max(h, min), W * 0.74, H * 0.72), Math.log2(Math.min(W, H) / (stuk ? 2 : 5))), undefined, cam.p.doel); this.wek();
+    cam.vlieg(mx, my, Math.min(cam.passend(Math.max(w, min) * ruim, Math.max(h, min) * ruim, W * 0.74, H * 0.72), Math.log2(Math.min(W, H) / (stuk ? 2 : 5))), undefined, cam.p.doel); this.wek();
   }
   /** Vliegt naar een kader van kaartpunten, bijvoorbeeld een werelddeel. */
   naarKader(v: number[]) {
@@ -209,6 +210,20 @@ export class Kaart {
     if (anders) { this.telZichtbaar(); this.staatVuil = this.schaduwVuil = this.vuil = true; }
   }
   zetDeling(d: 'auto' | 'uit' | number) { this.deling = d; this.deel(); this.wek(); }
+  /** Namen verbergen tijdens een vraag, tonen na het antwoord. */
+  zetGeheim(aan: boolean, buurt = false) { this.geheim = aan; if (this.buurt && !buurt) this.labels?.verplaats(new Map()); this.buurt = this.zoekPlek = buurt; this.vuil = true; this.wek(); }
+  /** Ligt het vaste punt van een groot buurland buiten beeld, dan komt zijn naam midden op het deel dat je wel ziet. */
+  private plaatsBuren() {
+    const { cam, vrij } = this, S = 26, x0 = vrij.l + 46, y0 = vrij.o + 18, nx = Math.floor((cam.W - vrij.r - 46 - x0) / S) + 1, ny = Math.floor((cam.H - vrij.b - 18 - y0) / S) + 1, naar = new Map<number, [number, number]>(); if (nx < 2 || ny < 2) return;
+    const raster = Array.from({ length: nx * ny }, (_, i) => this.landOp(x0 + (i % nx) * S, y0 + Math.floor(i / nx) * S)), best = new Map<number, [number, number]>();
+    raster.forEach((l, i) => {
+      if (l < 0 || l === this.gekozen) return; const [X, Y] = cam.scherm(...tegels[l].q[0], this.H); if (X > x0 && X < cam.W - vrij.r - 46 && Y > y0 && Y < cam.H - vrij.b - 18) return;
+      const a = i % nx, b = Math.floor(i / nx); let d = Math.min(a + 1, nx - a, b + 1, ny - b) + 0.5; raster.forEach((q, j) => { if (q !== l) d = Math.min(d, Math.hypot(a - j % nx, (b - Math.floor(j / nx)) * 1.6)); });
+      if (d > (best.get(l)?.[0] ?? 0)) best.set(l, [d, i]);
+    });
+    for (const [l, [, i]] of best) naar.set(l, cam.grond(x0 + (i % nx) * S, y0 + Math.floor(i / nx) * S, this.H));
+    this.labels.verplaats(naar);
+  }
   wereld(direct = false) {
     const { cam, vrij } = this, W = cam.W - vrij.l - vrij.r, H = cam.H - vrij.o - vrij.b; const kant = W < H * 0.8 ? 0.36 : KANTEL; cam.b.doel = 0; cam.p.doel = kant;
     const z = Math.max(cam.zMin, cam.passend(2 * RAND_X * 1.12, 2 * RAND_Y * 1.16, W, H)), y = -4;
@@ -268,7 +283,8 @@ export class Kaart {
     let kleurt = this.klei.stap(dt); for (const v of this.open.values()) if (v.stap(dt)) { kleurt = true; if (v.doel === 0 && v.x < 0.02) this.deel(); } if (kleurt) this.staatVuil = this.vuil = true;
     if (this.thema.stap(dt)) this.staatVuil = this.vuil = true;
     if (this.zweefPlek && !this.bed.actief) { this.zweef(this.raak(this.zweefPlek[0], this.zweefPlek[1])); if (!beweegt) this.zweefPlek = null; }
-    const lab = this.labels && this.niveaus[0] ? this.labels.stap(dt, cam, this.H, (l) => this.lift[l].x, this.gekozen, this.zweefLand, (l) => { const o = ouder[l]; return o >= 0 ? (this.open.get(o)?.x ?? 0) > 0.4 : !this.open.has(l) || !this.los(l); }, this.geheim) : false;
+    if (this.buurt && this.labels && this.niveaus[0]) { if (cam.wijze !== 'stil') this.zoekPlek = true; else if (this.zoekPlek) { this.zoekPlek = false; this.plaatsBuren(); this.vuil = true; } }
+    const lab = this.labels && this.niveaus[0] ? this.labels.stap(dt, cam, this.H, (l) => this.lift[l].x, this.gekozen, this.zweefLand, (l) => { const o = ouder[l]; return o >= 0 ? (this.open.get(o)?.x ?? 0) > 0.4 : !this.open.has(l) || !this.los(l); }, this.geheim, this.buurt) : false;
     const actief = beweegt || tegelsBewegen || lab || this.vuil || this.schaduwVuil || !this.thema.stil;
     if (beweegt) this.opFrame();
     // Rust: de zee ademt op halve snelheid door en valt na drie kwart minuut in slaap.

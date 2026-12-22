@@ -44,8 +44,14 @@ export class Labels {
     this.items.forEach((t, i) => this.vast.set([t.x, t.y, t.land, 0, ...t.uv, t.b, t.h], i * 10));
   }
 
+  /** Zet namen tijdelijk op een andere plek; wat niet genoemd wordt, gaat terug naar zijn vaste punt. */
+  verplaats(naar: Map<number, [number, number]>) {
+    this.items.forEach((t, i) => { if (t.soort) return; [t.x, t.y] = naar.get(t.land) ?? this.landen[t.land].q[0]; this.vast[i * 10] = t.x; this.vast[i * 10 + 1] = t.y; });
+  }
   /** Bepaalt welke labels passen en animeert dekking en schaal. Geeft true zolang er iets verandert. */
-  stap(dt: number, cam: Camera, H: number, lift: (l: number) => number, gekozen: number, zweef: number, zicht: (l: number) => boolean, geheim: boolean): boolean {
+  stap(dt: number, cam: Camera, H: number, lift: (l: number) => number, gekozen: number, zweef: number, zicht: (l: number) => boolean, geheim: boolean, buurt = false): boolean {
+    // 'buurt': na een oefenvraag tellen de buren het zwaarst, en mogen namen buiten hun land uitsteken
+    const ruim = buurt ? 2.6 : 1, bij = buurt && gekozen >= 0 ? cam.scherm(...this.landen[gekozen].q[0], H) : null;
     const vakken: number[][] = [], { landen } = this, klaar: { t: Item; i: number; X: number; Y: number; r: number }[] = [];
     // in het overzicht geen namen: ze komen pas als je inzoomt
     const drempel = Math.max(1.3, 2 ** cam.zMin * 1.6); this.punten = []; let bezig = false;
@@ -57,10 +63,10 @@ export class Labels {
       const bw = (l.v[2] - l.v[0]) * q, bh = (l.v[3] - l.v[1]) * q, px = Math.sqrt(l.g) * q, mini = px < 13, deel = 'l' in l, onder = px < 36 && !deel, sel = t.land === gekozen;
       if (t.soort === 1) { if (!mini || (q < Math.max(3.4, drempel) && !sel)) continue; }
       else if (!sel && t.land !== zweef) {
-        if (deel ? t.b > bw * (t.aan ? 1.3 : 1.15) || t.h > bh * 1.1 : onder ? q < 9 : t.b > Math.max(bw * (t.aan ? 1.1 : 0.98), bh * 0.8) || q < drempel) continue;
+        if (deel ? t.b > bw * (t.aan ? 1.3 : 1.15) * ruim || t.h > bh * 1.1 * ruim : onder ? q < (buurt && !mini ? 5 : 9) : t.b > Math.max(bw * (t.aan ? 1.1 : 0.98), bh * 0.8) * ruim || q < drempel) continue;
       } else if (sel && q < 0.9) continue;
       t.dy = !t.soort && onder ? 15 + Math.min(px, 30) * 0.6 : 0;
-      klaar.push({ t, i, X, Y: Y + t.dy, r: t.rang + (sel ? 100 : 0) + (t.land === zweef ? 50 : 0) + (t.aan ? 0.6 : 0) });
+      klaar.push({ t, i, X, Y: Y + t.dy, r: t.rang + (sel ? 100 : 0) + (t.land === zweef ? 50 : 0) + (t.aan ? 0.6 : 0) + (bij ? (t.soort ? -6 : mini && !sel ? -4 : 0) + 9 * Math.exp(-Math.hypot(X - bij[0], Y - bij[1]) / 130) : 0) });
     }
     klaar.sort((a, b) => b.r - a.r);
     for (const { t, i, X, Y } of klaar) {
