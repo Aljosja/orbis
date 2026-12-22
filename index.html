@@ -36,10 +36,14 @@
   <button id="wereld" class="rond" type="button" aria-label="Terug naar wereld"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17"/></svg></button>
 </div>
 
+<button id="oefen" class="pil" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4M6 4.5c4-2 7 2 12 0v9c-5 2-8-2-12 0"/></svg>Oefenen</button>
+<button id="ontdekt" class="pil" type="button" aria-label="Ontdekte wereld sluiten"><span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
 <div id="installatie" hidden></div>
 <section id="paneel" aria-label="Landgegevens" aria-live="polite" hidden></section>
 <div id="toast" role="status" hidden></div>
-<dialog id="over" aria-labelledby="over-titel"></dialog>
+<section id="quiz" aria-label="Oefenen" hidden><div class="vraag"></div><div class="antwoord"></div></section>
+<dialog id="keuze" class="blad-dialoog" aria-labelledby="keuze-titel"></dialog>
+<dialog id="over" class="blad-dialoog" aria-labelledby="over-titel"></dialog>
 <noscript><p style="padding:24px">Wereldkaart heeft JavaScript nodig.</p></noscript>
 </body>
 </html>

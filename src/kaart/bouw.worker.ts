@@ -45,7 +45,8 @@ function bouw(b: Uint8Array): Bouwsel {
   let h = 0, pp = 0;
   const hoek = (x: number, y: number, nx: number, ny: number, soort: number, land: number) => {
     f[h * 3] = x; f[h * 3 + 1] = y; const k = h * MAAT + 8;
-    i8[k] = Math.round(nx * 63); i8[k + 1] = Math.round(ny * 63); u8[k + 2] = soort; u8[k + 3] = land; return h++;
+    i8[k] = Math.round(nx * 63); i8[k + 1] = Math.round(ny * 63); u8[k + 2] = soort | (land >> 8) << 3; u8[k + 3] = land & 255; // drie bits soort, dertien bits land
+    return h++;
   };
   landen.forEach((ps, l) => {
     const begin = index.length; landVlak[2 * l] = vlakken.length / 2; landVlak[2 * l + 1] = ps.length;

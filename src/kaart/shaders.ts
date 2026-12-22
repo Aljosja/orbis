@@ -5,20 +5,21 @@ precision highp float; precision highp int;
 const LAND_IN = `
 layout(location=0) in vec2 aPos; layout(location=1) in vec2 aN; layout(location=2) in uvec2 aS;
 uniform mat4 uM; uniform vec2 uT; uniform float uH; uniform highp sampler2D uStaat;
-vec4 staat(int rij){ return texelFetch(uStaat, ivec2(int(aS.y), rij), 0); }
+/* aS: soort in de onderste drie bits, daarboven de rest van het landnummer */
+vec4 staat(int rij){ return texelFetch(uStaat, ivec2(int(aS.y) + int(aS.x >> 3u) * 256, rij), 0); }
 `;
 export const landV = KOP + LAND_IN + `
 uniform float uRand; uniform float uPx;
-out vec3 vKleur; out vec3 vP; out vec2 vN; out float vRand; out float vZij; out float vHoog; flat out float vGloed; flat out float vLift; flat out int vSoort;
+out vec3 vKleur; out vec3 vP; out vec2 vN; out float vRand; out float vZij; out float vHoog; flat out float vGloed; flat out float vLift; flat out int vSoort; flat out float vGlans; flat out float vToon;
 void main(){
-  vec4 s = staat(0); int soort = int(aS.x);
+  vec4 s = staat(0), t = staat(1); int soort = int(aS.x & 7u);
   float top = max(0.02 * uH, uH + s.r); vec2 n = aN * (127.0/63.0);
   vec3 p = vec3(aPos - uT, soort == 4 ? 0.0 : top);
   float w = (uM * vec4(p, 1.0)).w;
   if (soort == 2) p.xy -= n * uRand * w * uPx;
   gl_Position = uM * vec4(p, 1.0);
   if (soort == 1 || soort == 2) gl_Position.z -= 0.00012 * w; else if (soort == 5) gl_Position.z -= 0.00006 * w;
-  vKleur = staat(1).rgb; vP = p; vN = n; vRand = soort == 1 ? 1.0 : 0.0; vZij = soort == 3 || soort == 4 ? 1.0 : 0.0; vHoog = soort == 4 ? 0.0 : 1.0;
+  vKleur = t.rgb; vToon = t.a; vGlans = s.b; vP = p; vN = n; vRand = soort == 1 ? 1.0 : 0.0; vZij = soort == 3 || soort == 4 ? 1.0 : 0.0; vHoog = soort == 4 ? 0.0 : 1.0;
   vGloed = s.g; vLift = s.r / uH; vSoort = soort;
 }`;
 /** Belichting: glazuur. Een brede glans die over het bord schuift als je kantelt of draait. */
@@ -28,11 +29,14 @@ float glans(vec3 p, float macht){ vec3 v = normalize(uOog - p), h = normalize(v 
 float ruis(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
 `;
 export const landF = KOP + LICHT + `
-in vec3 vKleur; in vec3 vP; in vec2 vN; in float vRand; in float vZij; in float vHoog; flat in float vGloed; flat in float vLift; flat in int vSoort;
+in vec3 vKleur; in vec3 vP; in vec2 vN; in float vRand; in float vZij; in float vHoog; flat in float vGloed; flat in float vLift; flat in int vSoort; flat in float vGlans; flat in float vToon;
+uniform vec3 uKleiKleur; uniform float uKlei;
 uniform sampler2D uSchaduw; uniform vec2 uScherm; uniform vec3 uAccent; uniform vec3 uMeer; uniform float uSterk;
 out vec4 kleur;
 void main(){
-  vec3 k = mix(vKleur, uAccent, vGloed);
+  // Ontdekte wereld: onbekende landen zijn ongebakken klei, elke laag glazuur brengt kleur en glans terug.
+  float kaal = uKlei * pow(1.0 - vGlans, 1.7); vec3 basis = mix(vec3(dot(vKleur, vec3(0.3, 0.59, 0.11))), vKleur, 1.0 + 0.22 * vGlans);
+  vec3 k = mix(mix(basis, uKleiKleur, kaal * 0.94), uAccent, vGloed) * vToon;
   if (vSoort == 5) k = mix(uMeer, uAccent * 0.72, vGloed * 0.8);
   vec2 l = normalize(uLicht.xy);
   if (vZij > 0.5) {
@@ -42,7 +46,8 @@ void main(){
     float g = glans(vP, 26.0);
     float sch = texture(uSchaduw, gl_FragCoord.xy / uScherm).g * (1.0 - smoothstep(0.1, 0.9, vLift));
     k *= 1.0 - uSterk * sch;
-    k += (0.17 - 0.09 * uDonker) * g * (1.0 - 0.5 * sch);
+    k += (0.17 - 0.09 * uDonker) * g * (1.0 - 0.5 * sch) * (1.0 - 0.75 * kaal);
+    k += vGlans * (0.13 - 0.05 * uDonker) * smoothstep(0.55, 0.95, glans(vP, 60.0)) * (1.0 - sch);
     float d = dot(vN, l), e = smoothstep(0.0, 1.0, vRand);
     k *= 1.0 + e * (d > 0.0 ? 0.34 : 0.30) * d;
     k = mix(k, k * 0.80, smoothstep(0.72, 1.0, vRand) * 0.55);
@@ -53,7 +58,7 @@ void main(){
 /** Schaduw: het silhouet, verschoven langs het licht en platgeslagen op het ontvangende vlak. */
 export const schaduwV = KOP + LAND_IN + `
 uniform float uVlak; uniform vec2 uVal;
-void main(){ float s = staat(0).r, z = aS.x == 4u ? 0.0 : uH + s; if (uVlak > 0.0 && s < 0.1 * uH) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } z = max(z - uVlak, 0.0); gl_Position = uM * vec4(aPos - uT + uVal * z, uVlak, 1.0); }`;
+void main(){ float s = staat(0).r, z = (aS.x & 7u) == 4u ? 0.0 : uH + s; if (uVlak > 0.0 && s < 0.1 * uH) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } z = max(z - uVlak, 0.0); gl_Position = uM * vec4(aPos - uT + uVal * z, uVlak, 1.0); }`;
 export const schaduwF = KOP + `out vec4 k; void main(){ k = vec4(1.0); }`;
 
 export const vlakV = KOP + `out vec2 uv; void main(){ vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0); uv = p * 0.5 + 0.5; gl_Position = vec4(p, 0.9999, 1.0); }`;

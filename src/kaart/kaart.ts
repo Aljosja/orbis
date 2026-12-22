@@ -1,5 +1,5 @@
 // De renderer: één vertexbuffer per detailniveau, de stand van elk land in een textuur, ongeveer tien tekenopdrachten per frame.
-import { landen, type Land } from '../data';
+import { delenVan, landen, ouder, tegels } from '../data';
 import { Veer, rustig, wek } from '../veer';
 import type { Bouwsel } from './bouw.worker';
 import { Camera, KANTEL, RAND_X, RAND_Y } from './camera';
@@ -10,16 +10,21 @@ import { DONKER, LICHT, type Naam } from './thema';
 
 interface Niveau extends Bouwsel { vao: WebGLVertexArrayObject; schaduwVao?: WebGLVertexArrayObject; landDoos: Float32Array }
 type Prog = { p: WebGLProgram; u: Record<string, WebGLUniformLocation> };
-const DIK = 7;
+const DIK = 7, BREED = 1024, TOON = [1, 0.925, 1.07, 0.965, 1.035];
 
 export class Kaart {
   cam = new Camera(); labels!: Labels;
   gekozen = -1; private zweefLand = -1; private drukLand = -1;
   opKies: (iso: string | null) => void = () => {}; opFrame: () => void = () => {};
   private gl: WebGL2RenderingContext;
-  private niveaus: (Niveau | undefined)[] = []; private laadt = [false, false]; private actiefNiveau = 0;
-  private lift: Veer[]; private gloed: Veer[]; private levend = new Set<number>(); private stoten: { t: number; land: number; v: number }[] = [];
-  private staat = new Float32Array(256 * 2 * 4); private staatTex!: WebGLTexture; private staatVuil = true;
+  private niveaus: (Niveau | undefined)[] = []; private actiefNiveau = 0;
+  private lift: Veer[]; private gloed: Veer[]; private glans: Veer[];
+  /** Uit elkaar gevallen landen, met hoe ver het kleurverschil tussen de stukken al zichtbaar is. */ private open = new Map<number, Veer>();
+  /** Tegels die getekend worden: gesloten landen en de stukken van open landen; en per nummer hoeveel er tot daar niet meedoen. */ private zichtbaar: number[] = []; private weggelaten = new Uint16Array(BREED + 1);
+  /** 'auto': landen vallen uiteen bij inzoomen of kiezen; 'uit': nooit; een nummer: alleen dat land. */ deling: 'auto' | 'uit' | number = 'auto'; /** Verberg namen tijdens het oefenen. */ geheim = false;
+  private klei = new Veer(0, 5, 1, 0.002); private laden: (Promise<void> | undefined)[] = [];
+  private levend = new Set<number>(); private stoten: { t: number; land: number; v: number }[] = [];
+  private staat = new Float32Array(BREED * 2 * 4); private staatTex!: WebGLTexture; private staatVuil = true;
   private thema = new Veer(0, 8); private P: Record<string, Prog> = {};
   private bord!: { vao: WebGLVertexArrayObject; zee: number; rest: number; lijnBegin: number; lijn: number };
   private lab!: { vao: WebGLVertexArrayObject; vast: WebGLBuffer; dyn: WebGLBuffer; tex: WebGLTexture };
@@ -34,12 +39,12 @@ export class Kaart {
     const gl = el.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance', stencil: false });
     if (!gl) throw new Error('webgl2');
     this.gl = gl;
-    this.lift = landen.map(() => new Veer(0, 15, 0.5, 0.002)); this.gloed = landen.map(() => new Veer(0, 16, 1, 0.004));
+    this.lift = tegels.map(() => new Veer(0, 15, 0.5, 0.002)); this.gloed = tegels.map(() => new Veer(0, 16, 1, 0.004)); this.glans = tegels.map(() => new Veer(0, 3.2, 1, 0.004)); this.telZichtbaar();
     this.start();
     el.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.weg = true; });
     el.addEventListener('webglcontextrestored', () => { this.weg = false; this.start(); this.niveaus.forEach((n) => n && this.zetNiveau(n)); this.maakLabels(); this.maat(); this.wek(); });
     this.bed = gebaren(el, this.cam, {
-      wek: () => this.wek(), midden: () => this.raak(this.cam.W / 2 + this.cam.ox.x, this.cam.H / 2 + this.cam.oy.x), tik: (l) => { this.opKies(l < 0 ? null : landen[l].i); if (l >= 0) this.golfVan(l); },
+      wek: () => this.wek(), midden: () => this.raak(this.cam.W / 2 + this.cam.ox.x, this.cam.H / 2 + this.cam.oy.x), tik: (l) => { this.opKies(l < 0 ? null : tegels[l].i); if (l >= 0) this.golfVan(l); },
       druk: (p) => { const l = p ? this.raak(p[0], p[1]) : -1; this.druk(l); return l; }, zweef: (p) => { this.zweefPlek = p; if (!p) this.zweef(-1); this.wek(); }
     });
     new ResizeObserver(() => { this.maat(); this.wek(); }).observe(el);
@@ -57,7 +62,7 @@ export class Kaart {
       return { p, u };
     };
     this.P = { land: prog(S.landV, S.landF), schaduw: prog(S.schaduwV, S.schaduwF), vaag: prog(S.vlakV, S.vaagF), tafel: prog(S.vlakV, S.tafelF), bord: prog(S.bordV, S.bordF), label: prog(S.labelV, S.labelF) };
-    this.staatTex = this.textuur(gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 256, 2, 0, gl.RGBA, gl.FLOAT, null); this.staatVuil = true;
+    this.staatTex = this.textuur(gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, BREED, 2, 0, gl.RGBA, gl.FLOAT, null); this.staatVuil = true;
     this.fb = [0, 1].map(() => ({ f: gl.createFramebuffer()!, t: this.textuur(gl.LINEAR), w: 0, h: 0 }));
     this.maakBord();
   }
@@ -92,16 +97,15 @@ export class Kaart {
 
   /** Haalt een detailniveau op; niveau 1 pas als je ver genoeg inzoomt. */
   laad(n: 0 | 1): Promise<void> {
-    if (this.laadt[n]) return Promise.resolve(); this.laadt[n] = true;
-    return new Promise((ok, mis) => {
+    return this.laden[n] ??= new Promise<void>((ok, mis) => {
       const w = new Worker(new URL('./bouw.worker.ts', import.meta.url), { type: 'module' });
       w.onmessage = (e: MessageEvent<Bouwsel & { fout?: string }>) => {
-        w.terminate(); if (e.data.fout) { this.laadt[n] = false; mis(new Error(e.data.fout)); return; }
-        const b = e.data as unknown as Niveau; b.landDoos = new Float32Array(landen.length * 4);
-        for (let l = 0; l < landen.length; l++) { const d = [1e9, 1e9, -1e9, -1e9]; for (let k = 0; k < b.landVlak[2 * l + 1]; k++) { const i = 4 * (b.landVlak[2 * l] + k); for (let q = 0; q < 2; q++) { d[q] = Math.min(d[q], b.dozen[i + q]); d[q + 2] = Math.max(d[q + 2], b.dozen[i + q + 2]); } } b.landDoos.set(d, 4 * l); }
+        w.terminate(); if (e.data.fout) { this.laden[n] = undefined; mis(new Error(e.data.fout)); return; }
+        const b = e.data as unknown as Niveau; b.landDoos = new Float32Array(tegels.length * 4);
+        for (let l = 0; l < tegels.length; l++) { const d = [1e9, 1e9, -1e9, -1e9]; for (let k = 0; k < b.landVlak[2 * l + 1]; k++) { const i = 4 * (b.landVlak[2 * l] + k); for (let q = 0; q < 2; q++) { d[q] = Math.min(d[q], b.dozen[i + q]); d[q + 2] = Math.max(d[q + 2], b.dozen[i + q + 2]); } } b.landDoos.set(d, 4 * l); }
         this.zetNiveau(b); this.niveaus[n] = b; this.schaduwVuil = true; this.wek(); ok();
       };
-      w.onerror = (e) => { this.laadt[n] = false; mis(e); };
+      w.onerror = (e) => { this.laden[n] = undefined; mis(e); };
       w.postMessage(new URL(`${import.meta.env.BASE_URL}data/kaart-${n}.bin`, location.href).href);
     });
   }
@@ -114,7 +118,7 @@ export class Kaart {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, b.index, gl.STATIC_DRAW); gl.bindVertexArray(null);
   }
   maakLabels() {
-    const gl = this.gl; this.labels ??= new Labels(landen, devicePixelRatio);
+    const gl = this.gl; this.labels ??= new Labels(tegels, devicePixelRatio);
     const tex = this.textuur(gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, gl.RG, gl.UNSIGNED_BYTE, this.labels.atlas); gl.generateMipmap(gl.TEXTURE_2D);
     const vao = gl.createVertexArray()!, vast = gl.createBuffer()!, dyn = gl.createBuffer()!; gl.bindVertexArray(vao);
@@ -145,26 +149,66 @@ export class Kaart {
   /** Dikte van een tegel: dunner in het overzicht, op het scherm hooguit zo'n 10 pixels. */
   private get H() { return 10 / (this.cam.schaal + 1.9); }
   /** Hoogte van een gekozen land; kleine eilanden komen minder ver omhoog, anders worden het pilaren. */
-  private hef(l: number) { return 3.4 * this.H * Math.min(1, Math.max(0.3, Math.sqrt(landen[l].g) * this.cam.schaal / 120)); }
-  private naar(l: number) {
-    const s = this.lift[l], g = this.gloed[l], H = this.H, sel = l === this.gekozen, dr = l === this.drukLand, zw = l === this.zweefLand;
-    s.freq = sel ? 13 : 15; s.doel = (sel ? this.hef(l) : 0) + (dr ? -0.45 * H : zw && !sel ? 0.7 * H : 0); g.doel = sel ? 1 : dr ? 0.42 : zw ? 0.28 : 0;
+  private hef(l: number) { return 3.4 * this.H * Math.min(1, Math.max(0.3, Math.sqrt(tegels[l].g) * this.cam.schaal / 120)); }
+  /** Een land dat uiteengevallen is, beweegt als al zijn stukken samen. */
+  private naar(l: number) { this.stuur(l); if (this.open.has(l)) for (const d of delenVan.get(l)!) this.stuur(d); }
+  private stuur(l: number) {
+    const o = ouder[l], is = (k: number) => k >= 0 && (k === l || k === o), s = this.lift[l], g = this.gloed[l], H = this.H, sel = is(this.gekozen), dr = is(this.drukLand), zw = is(this.zweefLand);
+    s.freq = sel ? 13 : 15; s.doel = (sel ? this.hef(this.gekozen) : 0) + (dr ? -0.45 * H : zw && !sel ? 0.7 * H : 0); g.doel = sel ? 1 : dr ? 0.42 : zw ? 0.28 : 0;
     s.rust = H * 0.002; if (rustig()) { s.zet(s.doel); g.zet(g.doel); } this.levend.add(l); this.wek();
   }
   private druk(l: number) { const v = this.drukLand; if (v === l) return; this.drukLand = l; if (v >= 0) this.naar(v); if (l >= 0) this.naar(l); }
   private zweef(l: number) { const v = this.zweefLand; if (v === l) return; this.zweefLand = l; if (v >= 0) this.naar(v); if (l >= 0) this.naar(l); this.el.style.cursor = l >= 0 ? 'pointer' : ''; }
   kies(l: number, vlieg = true) {
     const v = this.gekozen; this.gekozen = l; if (v >= 0 && v !== l) this.naar(v);
-    if (l < 0) return; this.naar(l);
+    this.deel(); if (l < 0) return; this.naar(l);
     if (vlieg) this.vliegNaar(l);
   }
   vliegNaar(l: number) {
-    const { v, q } = landen[l], { cam, vrij } = this, w = v[2] - v[0], h = v[3] - v[1], W = cam.W - vrij.l - vrij.r, H = cam.H - vrij.o - vrij.b;
-    const min = 4.5; let mx = (v[0] + v[2]) / 2, my = (v[1] + v[3]) / 2;
+    const { v, q } = tegels[l], stuk = ouder[l] >= 0, { cam, vrij } = this, w = v[2] - v[0], h = v[3] - v[1], W = cam.W - vrij.l - vrij.r, H = cam.H - vrij.o - vrij.b;
+    const min = stuk ? 1.6 : 4.5; let mx = (v[0] + v[2]) / 2, my = (v[1] + v[3]) / 2;
     if (Math.max(w, h) < min) [mx, my] = q[0];
     cam.p.doel = Math.max(cam.p.x, KANTEL * 0.8);
-    cam.vlieg(mx, my, Math.min(cam.passend(Math.max(w, min), Math.max(h, min), W * 0.74, H * 0.72), Math.log2(Math.min(W, H) / 5)), undefined, cam.p.doel); this.wek();
+    cam.vlieg(mx, my, Math.min(cam.passend(Math.max(w, min), Math.max(h, min), W * 0.74, H * 0.72), Math.log2(Math.min(W, H) / (stuk ? 2 : 5))), undefined, cam.p.doel); this.wek();
   }
+  /** Vliegt naar een kader van kaartpunten, bijvoorbeeld een werelddeel. */
+  naarKader(v: number[]) {
+    const { cam, vrij } = this, W = cam.W - vrij.l - vrij.r, H = cam.H - vrij.o - vrij.b; cam.b.doel = 0; cam.p.doel = KANTEL * 0.6;
+    cam.vlieg((v[0] + v[2]) / 2, (v[1] + v[3]) / 2, cam.passend(v[2] - v[0], v[3] - v[1], W * 0.94, H * 0.92), 0, cam.p.doel); this.wek();
+  }
+  /** Lagen glazuur per tegel (0 tot 1). */
+  zetGlans(l: number, v: number, direct = false) { const g = this.glans[l]; if (direct || rustig()) g.zet(v); else g.doel = v; this.levend.add(l); this.staatVuil = this.vuil = true; }
+  /** Ontdekte wereld: alles zonder glazuur wordt klei. */
+  zetKlei(aan: boolean) { this.klei.doel = aan ? 1 : 0; if (rustig()) this.klei.zet(this.klei.doel); this.staatVuil = this.vuil = true; this.wek(); }
+  /** Omtrek van een tegel als SVG, voor het paneel. */
+  omtrek(l: number): string {
+    const n = this.niveaus[1] ?? this.niveaus[0]; if (!n) return ''; const [a, b, c, d] = tegels[l].v, m = Math.max(c - a, d - b) * 0.05; let p = '';
+    for (let f = n.landVlak[2 * l]; f < n.landVlak[2 * l] + n.landVlak[2 * l + 1]; f++) for (let r = n.vlakken[2 * f]; r < n.vlakken[2 * f] + n.vlakken[2 * f + 1]; r++) { for (let i = n.ringen[r]; i < n.ringen[r + 1]; i++) p += (i === n.ringen[r] ? 'M' : 'L') + (n.punten[2 * i] - a).toFixed(3) + ' ' + (d - n.punten[2 * i + 1]).toFixed(3); p += 'Z'; }
+    return `<svg viewBox="${-m} ${-m} ${c - a + 2 * m} ${d - b + 2 * m}" aria-hidden="true"><path fill-rule="evenodd" d="${p}"/></svg>`;
+  }
+
+  /* ------------------------------------------------ deelgebieden */
+  /** Het land waar de keuze bij hoort. */
+  private get thuis() { return this.gekozen < 0 ? -1 : ouder[this.gekozen] >= 0 ? ouder[this.gekozen] : this.gekozen; }
+  /** Wijst een tik een los stuk aan, of nog het hele land? */
+  private los(l: number) { return this.deling === l || this.thuis === l || (this.deling === 'auto' && Math.sqrt(landen[l].g) * this.cam.schaal > 1.1 * Math.min(this.cam.W, this.cam.H)); }
+  private telZichtbaar() { this.zichtbaar = []; tegels.forEach((_, i) => { const o = ouder[i], aan = o < 0 ? !this.open.has(i) : this.open.has(o); if (aan) this.zichtbaar.push(i); this.weggelaten[i + 1] = this.weggelaten[i] + (aan ? 0 : 1); }); }
+  /** Laat landen uiteenvallen of weer samenkomen, naar zoom en keuze. */
+  private deel() {
+    const m = Math.min(this.cam.W, this.cam.H), thuis = this.thuis, r = 40 / this.cam.schaal; let anders = false;
+    const h = [[0, 0], [this.cam.W, 0], [0, this.cam.H], [this.cam.W, this.cam.H]].map(([x, y]) => this.cam.grond(x, y)), xs = h.map((p) => p[0]), ys = h.map((p) => p[1]), a = Math.min(...xs) - r, b = Math.min(...ys) - r, c = Math.max(...xs) + r, d = Math.max(...ys) + r;
+    for (const [l, ds] of delenVan) {
+      const o = this.open.get(l), px = Math.sqrt(landen[l].g) * this.cam.schaal, wil = this.deling === 'uit' ? false : this.deling === l || (this.deling === 'auto' && (thuis === l || (px > m * (o ? 0.4 : 0.48) && landen[l].v[0] < c && landen[l].v[2] > a && landen[l].v[1] < d && landen[l].v[3] > b)));
+      if (wil && !o) {
+        const v = new Veer(0, 6, 1, 0.01); v.doel = 1; if (rustig()) v.zet(1); this.open.set(l, v); anders = true;
+        const [x, y] = landen[l].q[0], nu = performance.now(), straal = Math.max(1, Math.sqrt(landen[l].g));
+        for (const d of ds) { this.lift[d].x = this.lift[l].x; this.lift[d].v = this.lift[l].v; this.gloed[d].x = this.gloed[l].x; this.gloed[d].v = this.gloed[l].v; this.stuur(d); if (!rustig()) this.stoten.push({ t: nu + 40 + 260 * Math.hypot(tegels[d].q[0][0] - x, tegels[d].q[0][1] - y) / straal, land: d, v: this.H * 7 }); }
+      } else if (o && o.doel !== +wil) { o.doel = +wil; if (rustig()) o.zet(+wil); }
+      if (o && !wil && o.x < 0.02) { this.open.delete(l); anders = true; this.stuur(l); }
+    }
+    if (anders) { this.telZichtbaar(); this.staatVuil = this.schaduwVuil = this.vuil = true; }
+  }
+  zetDeling(d: 'auto' | 'uit' | number) { this.deling = d; this.deel(); this.wek(); }
   wereld(direct = false) {
     const { cam, vrij } = this, W = cam.W - vrij.l - vrij.r, H = cam.H - vrij.o - vrij.b; const kant = W < H * 0.8 ? 0.36 : KANTEL; cam.b.doel = 0; cam.p.doel = kant;
     const z = Math.max(cam.zMin, cam.passend(2 * RAND_X * 1.12, 2 * RAND_Y * 1.16, W, H)), y = -4;
@@ -174,8 +218,8 @@ export class Kaart {
   begin() { const { cam, vrij } = this; if (cam.W < cam.H * 0.8) { cam.vlieg(16, 14, Math.log2((cam.H - vrij.o - vrij.b) * 0.56 / (2 * RAND_Y * 0.83)), 0, KANTEL); this.wek(); } }
   /** Een tik stuurt een rimpeling door de tegels eromheen. */
   private golfVan(l: number) {
-    if (rustig()) return; const nu = performance.now(), [x, y] = landen[l].q[0], straal = Math.min(130, 520 / this.cam.schaal + Math.sqrt(landen[l].g)), H = this.H;
-    landen.forEach((b, i) => { if (i === l) return; const d = Math.hypot(b.q[0][0] - x, b.q[0][1] - y); if (d < straal) this.stoten.push({ t: nu + 60 + 420 * d / straal, land: i, v: -H * 9 * (1 - d / straal) }); });
+    if (rustig()) return; const nu = performance.now(), [x, y] = tegels[l].q[0], straal = Math.min(130, 520 / this.cam.schaal + Math.sqrt(tegels[l].g)), H = this.H;
+    this.zichtbaar.forEach((i) => { const b = tegels[i]; if (i === l || ouder[i] === l) return; const d = Math.hypot(b.q[0][0] - x, b.q[0][1] - y); if (d < straal) this.stoten.push({ t: nu + 60 + 420 * d / straal, land: i, v: -H * 9 * (1 - d / straal) }); });
     this.wek();
   }
   /** Opening: de tegels komen in een golf uit zee omhoog. */
@@ -197,13 +241,16 @@ export class Kaart {
     return false;
   }
   private landOp(X: number, Y: number): number {
-    const H = this.H; if (this.gekozen >= 0) { const g = this.cam.grond(X, Y, H + this.lift[this.gekozen].x); if (this.inLand(this.gekozen, g[0], g[1])) return this.gekozen; }
-    const [x, y] = this.cam.grond(X, Y, H); for (let l = 0; l < landen.length; l++) if (this.inLand(l, x, y)) return l; return -1;
+    const H = this.H, k = this.gekozen, uit = (t: number) => { const o = ouder[t]; return o < 0 || this.los(o) ? t : o; };
+    if (k >= 0) for (const t of this.open.has(k) ? delenVan.get(k)! : [k]) { const g = this.cam.grond(X, Y, H + this.lift[t].x); if (this.inLand(t, g[0], g[1])) return uit(t); }
+    const [x, y] = this.cam.grond(X, Y, H);
+    for (let l = 0; l < landen.length; l++) if (this.inLand(l, x, y)) { if (this.open.has(l)) for (const d of delenVan.get(l)!) if (this.inLand(d, x, y)) return uit(d); return l; }
+    return -1;
   }
   /** Land onder een schermpunt. Kleine landen hebben een raakvlak van 44 px rond hun markering. */
   raak(X: number, Y: number): number {
     let best = -1, bd = 23; for (const [l, x, y] of this.labels?.punten ?? []) { const d = Math.hypot(x - X, y - Y); if (d < bd) { bd = d; best = l; } }
-    const l = this.landOp(X, Y); if (l >= 0 && (best < 0 || (bd > 13 && Math.sqrt(landen[l].g) * this.cam.schaal < 60))) return l; if (best >= 0) return best;
+    const l = this.landOp(X, Y); if (l >= 0 && (best < 0 || (bd > 13 && Math.sqrt(tegels[l].g) * this.cam.schaal < 60))) return l; if (best >= 0) return best;
     for (const r of [7, 14]) for (let a = 0; a < 6.28; a += 0.785) { const q = this.landOp(X + r * Math.cos(a), Y + r * Math.sin(a)); if (q >= 0) return q; }
     return -1;
   }
@@ -213,21 +260,23 @@ export class Kaart {
   private frame = (dt: number, nu: number): boolean => {
     if (this.weg || document.hidden) return false;
     const t0 = performance.now(), { cam } = this; this.bed.verwerk();
-    const beweegt = cam.stap(dt); let tegels = false;
-    if (this.stoten.length) { this.stoten = this.stoten.filter((s) => { if (s.t > nu) return true; const v = this.lift[s.land]; if (Number.isNaN(s.v)) { v.doel = s.land === this.gekozen ? this.hef(s.land) : 0; v.v = this.H * 6; } else v.v += s.v; this.levend.add(s.land); return false; }); tegels = true; }
+    const beweegt = cam.stap(dt); let tegelsBewegen = false; if (beweegt || this.vuil) this.deel();
+    if (this.stoten.length) { this.stoten = this.stoten.filter((s) => { if (s.t > nu) return true; const v = this.lift[s.land]; if (Number.isNaN(s.v)) { v.doel = s.land === this.gekozen ? this.hef(s.land) : 0; v.v = this.H * 6; } else v.v += s.v; this.levend.add(s.land); return false; }); tegelsBewegen = true; }
+    if (this.open.has(this.gekozen) && beweegt) { const d = this.hef(this.gekozen); for (const t of delenVan.get(this.gekozen)!) if (this.lift[t].doel !== d && t !== this.drukLand && t !== this.zweefLand) { this.lift[t].doel = d; this.levend.add(t); } }
     if (this.gekozen >= 0 && beweegt) { const v = this.lift[this.gekozen], d = this.stoten.some((s) => s.land === this.gekozen) ? v.doel : this.hef(this.gekozen) + (this.drukLand === this.gekozen ? -0.45 * this.H : 0); if (v.doel !== d) { v.doel = d; this.levend.add(this.gekozen); } }
-    for (const l of this.levend) { const a = this.lift[l].stap(dt), b = this.gloed[l].stap(dt); if (!a && !b) this.levend.delete(l); this.staatVuil = true; tegels = true; }
+    for (const l of this.levend) { const a = this.lift[l].stap(dt), b = this.gloed[l].stap(dt), c = this.glans[l].stap(dt); if (!a && !b && !c) this.levend.delete(l); this.staatVuil = true; tegelsBewegen = true; }
+    let kleurt = this.klei.stap(dt); for (const v of this.open.values()) if (v.stap(dt)) { kleurt = true; if (v.doel === 0 && v.x < 0.02) this.deel(); } if (kleurt) this.staatVuil = this.vuil = true;
     if (this.thema.stap(dt)) this.staatVuil = this.vuil = true;
     if (this.zweefPlek && !this.bed.actief) { this.zweef(this.raak(this.zweefPlek[0], this.zweefPlek[1])); if (!beweegt) this.zweefPlek = null; }
-    const lab = this.labels && this.niveaus[0] ? this.labels.stap(dt, cam, this.H, (l) => this.lift[l].x, this.gekozen, this.zweefLand) : false;
-    const actief = beweegt || tegels || lab || this.vuil || this.schaduwVuil || !this.thema.stil;
+    const lab = this.labels && this.niveaus[0] ? this.labels.stap(dt, cam, this.H, (l) => this.lift[l].x, this.gekozen, this.zweefLand, (l) => { const o = ouder[l]; return o >= 0 ? (this.open.get(o)?.x ?? 0) > 0.4 : !this.open.has(l) || !this.los(l); }, this.geheim) : false;
+    const actief = beweegt || tegelsBewegen || lab || this.vuil || this.schaduwVuil || !this.thema.stil;
     if (beweegt) this.opFrame();
     // Rust: de zee ademt op halve snelheid door en valt na drie kwart minuut in slaap.
     const stil = rustig() || nu - this.laatst > 45000; this.golf.doel = rustig() ? 0 : 1;
     if (!stil) this.tijd += dt * Math.min(1, (45000 - (nu - this.laatst)) / 3000);
     if (!actief && stil) return false;
     this.overslaan = !actief && !this.overslaan; if (this.overslaan) return true;
-    if (beweegt || tegels) this.schaduwVuil = true;
+    if (beweegt || tegelsBewegen) this.schaduwVuil = true;
     this.teken(); this.vuil = false;
     const cpu = performance.now() - t0; this.meting.frames++; this.meting.cpu += cpu;
     if (beweegt) { const m = this.meting.tijden; m.push(dt * 1000); if (m.length > 600) m.shift(); this.bewaak(dt); }
@@ -243,8 +292,12 @@ export class Kaart {
   private teken() {
     const { gl, cam, P, uit } = this, n = this.kiesNiveau(), H = this.H, w = this.el.width, h = this.el.height, D = this.thema.x, m = this.meting; m.tekenopdrachten = 0; m.driehoeken = 0;
     if (this.staatVuil) {
-      for (let l = 0; l < landen.length; l++) { this.staat[4 * l] = this.lift[l].x; this.staat[4 * l + 1] = Math.min(1, Math.max(0, this.gloed[l].x)); const a = LICHT.tinten[landen[l].k], b = DONKER.tinten[landen[l].k]; for (let c = 0; c < 3; c++) this.staat[1024 + 4 * l + c] = a[c] + (b[c] - a[c]) * D; }
-      gl.bindTexture(gl.TEXTURE_2D, this.staatTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, 2, gl.RGBA, gl.FLOAT, this.staat); this.staatVuil = false;
+      for (const l of this.zichtbaar) {
+        const o = ouder[l], t = 4 * BREED + 4 * l, k = landen[o < 0 ? l : o].k, a = LICHT.tinten[k], b = DONKER.tinten[k], e = o < 0 ? this.glans[l].x : this.glans[o].x + (this.glans[l].x - this.glans[o].x) * this.klei.x;
+        this.staat[4 * l] = this.lift[l].x; this.staat[4 * l + 1] = Math.min(1, Math.max(0, this.gloed[l].x)); this.staat[4 * l + 2] = e;
+        for (let c = 0; c < 3; c++) this.staat[t + c] = a[c] + (b[c] - a[c]) * D; this.staat[t + 3] = o < 0 ? 1 : 1 + (TOON[tegels[l].k] - 1) * this.open.get(o)!.x;
+      }
+      gl.bindTexture(gl.TEXTURE_2D, this.staatTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, BREED, 2, gl.RGBA, gl.FLOAT, this.staat); this.staatVuil = false;
     }
     // het licht hangt linksboven de kijker en draait dus over de kaart mee
     const b = cam.b.x, lx = -0.52, ly = 0.42, L = [lx * Math.cos(b) - ly * Math.sin(b), lx * Math.sin(b) + ly * Math.cos(b), 0.74], val = [-L[0] / L[2] * 1.05, -L[1] / L[2] * 1.05];
@@ -260,7 +313,7 @@ export class Kaart {
       if (n) {
         gl.bindVertexArray(n.vao); gl.colorMask(true, false, false, false); gl.uniform1f(u.uVlak, 0); for (const [s, c] of reeks) this.tri(s, c);
         gl.colorMask(false, true, false, false); gl.uniform1f(u.uVlak, H);
-        const op = landen.map((_, l) => l).filter((l) => this.lift[l].x > H * 0.1);
+        const op = this.zichtbaar.filter((l) => this.lift[l].x > H * 0.1);
         if (op.length > 6) for (const [s, c] of reeks) this.tri(s, c); else for (const l of op) this.tri(n.stukken[2 * l], n.stukken[2 * l + 1]);
       }
       // schaduw van het bord op de tafel: dezelfde vorm, verschoven
@@ -275,7 +328,7 @@ export class Kaart {
 
     gl.viewport(0, 0, w, h); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.BLEND); gl.bindTexture(gl.TEXTURE_2D, this.fb[0].t);
     if (n) {
-      const u = gebruik(P.land); gl.uniform1f(u.uPx, 1 / cam.F); gl.uniform1f(u.uRand, Math.min(1.9, 0.5 + cam.schaal * 0.4)); gl.uniform1i(u.uSchaduw, 0); kl(u, 'uAccent', 'accent'); kl(u, 'uMeer', 'meer');
+      const u = gebruik(P.land); gl.uniform1f(u.uPx, 1 / cam.F); gl.uniform1f(u.uRand, Math.min(1.9, 0.5 + cam.schaal * 0.4)); gl.uniform1i(u.uSchaduw, 0); kl(u, 'uAccent', 'accent'); kl(u, 'uMeer', 'meer'); kl(u, 'uKleiKleur', 'klei'); gl.uniform1f(u.uKlei, this.klei.x);
       gl.bindVertexArray(n.vao); for (const [s, c] of reeks) this.tri(s, c);
     }
     { const u = gebruik(P.bord); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.uniform1i(u.uSchaduw, 0); gl.uniform1f(u.uDik, DIK); gl.uniform1f(u.uTijd, this.tijd); gl.uniform1f(u.uGolf, rustig() ? 0 : 1); gl.uniform1f(u.uDiep, Math.min(1, Math.max(0, (cam.schaal - 1.1) / 1.4))); kl(u, 'uZee', 'zee'); kl(u, 'uOndiep', 'ondiep'); kl(u, 'uBordrand', 'rand'); kl(u, 'uLijn', 'lijn');
@@ -290,19 +343,19 @@ export class Kaart {
   }
   private tri(s: number, c: number) { this.gl.drawElements(this.gl.TRIANGLES, c, this.gl.UNSIGNED_INT, s * 4); this.meting.tekenopdrachten++; this.meting.driehoeken += c / 3; }
   private kiesNiveau() {
-    const s = this.cam.schaal; if (s > 3.5 && !this.laadt[1]) this.laad(1).catch(() => { /* overzicht blijft bruikbaar */ });
+    const s = this.cam.schaal; if (s > 3.5 && !this.laden[1]) this.laad(1).catch(() => { /* overzicht blijft bruikbaar */ });
     if (this.actiefNiveau ? s < 7 : s > 8) this.actiefNiveau = this.actiefNiveau ? 0 : 1;
     return this.niveaus[this.actiefNiveau] ?? this.niveaus[0];
   }
   /** Alleen landen in beeld, aaneengesloten stukken in één opdracht. */
   private zichtbareReeksen(n: Niveau): [number, number][] {
     const c = this.cam, h = [[0, 0], [c.W, 0], [0, c.H], [c.W, c.H]].map(([x, y]) => c.grond(x, y)), xs = h.map((p) => p[0]), ys = h.map((p) => p[1]), rand = 60 / c.schaal;
-    const a = Math.min(...xs) - rand, b = Math.min(...ys) - rand, d = Math.max(...xs) + rand, e = Math.max(...ys) + rand, uit: [number, number][] = [];
-    for (let l = 0; l < landen.length; l++) {
+    const a = Math.min(...xs) - rand, b = Math.min(...ys) - rand, d = Math.max(...xs) + rand, e = Math.max(...ys) + rand, uit: [number, number][] = []; let vorig = 0;
+    for (const l of this.zichtbaar) {
       const q = n.landDoos; if (q[4 * l] > d || q[4 * l + 2] < a || q[4 * l + 1] > e || q[4 * l + 3] < b) continue;
-      const s = n.stukken[2 * l], k = n.stukken[2 * l + 1], v = uit.at(-1); if (v && s - (v[0] + v[1]) < 6000) v[1] = s + k - v[0]; else uit.push([s, k]);
+      const s = n.stukken[2 * l], k = n.stukken[2 * l + 1], v = uit.at(-1); // samenvoegen mag alleen als er geen weggelaten tegel tussen ligt
+      if (v && s - (v[0] + v[1]) < 6000 && this.weggelaten[l] === this.weggelaten[vorig]) v[1] = s + k - v[0]; else uit.push([s, k]); vorig = l;
     }
     return uit;
   }
-  land(l: number): Land { return landen[l]; }
 }
