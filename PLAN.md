@@ -26,3 +26,9 @@ Een PWA met een tastbare 2,5D-wereldkaart: elk land is een tegel op een bord. Ne
 5. Service worker, installeren, offline.
 6. Playwright-tests, schermafbeeldingen beoordelen, prestaties meten.
 7. Publiceren en de live site controleren.
+
+## Uitbreiding: deelgebieden, oefenen, ontdekte wereld
+
+- Deelgebieden zijn extra tegels in dezelfde topologie en buffers. Een land is dicht (één tegel) of open (zijn stukken), nooit allebei.
+- Een tik kiest het land; is dat al gekozen of vult het het scherm, dan kiest een tik het stuk.
+- Oefenen gebruikt dezelfde kaart met verborgen namen. De voortgang zit in `localStorage` en stuurt het glazuur per tegel.

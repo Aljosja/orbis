@@ -2,6 +2,10 @@
 
 Een PWA met een tastbare 2,5D-wereldkaart. Sleep, knijp, draai en kantel; tik op een land voor vlag, hoofdstad, inwoners, talen en munt. Werkt na het eerste bezoek helemaal zonder internet.
 
+- **Deelgebieden:** 18 landen vallen bij inzoomen of kiezen uiteen in 361 staten, provincies en regio's, met hoofdstad en oppervlakte.
+- **Oefenen:** landen vinden, vlaggen en hoofdsteden, per werelddeel of binnen een land. Wat je fout had, komt vaker terug.
+- **Ontdekte wereld:** elk goed antwoord geeft een land een laag glazuur; drie lagen is ontdekt. De voortgang staat alleen op het toestel.
+
 **Live:** https://aljosja.github.io/orbis/
 
 Installeren: kies **Installeer als app** op het startscherm van de app (Chrome, Edge, Android). Op een iPhone of iPad toont de app de stappen voor **Zet op beginscherm**.
@@ -14,6 +18,7 @@ npm run dev        # ontwikkelserver
 npm run build      # typecontrole, build en service worker, naar dist/
 npm run preview    # dist/ op http://localhost:4173/orbis/
 npm test           # Playwright-tests met aanraakgebaren (na de build); of één groep: npm test kiezen
+node tests/vragen.mjs         # controle van de oefenvragen, zonder browser
 node tests/prestaties.mjs 4   # framerate en JavaScript-tijd, CPU 4x vertraagd
 npm run data       # gegevens opnieuw samenstellen
 npm run icons      # app-iconen opnieuw tekenen
@@ -23,8 +28,9 @@ De tests en iconen gebruiken een Playwright die al op de machine staat. Elke pus
 
 ## Hoe het werkt
 
-- `scripts/build-data.mjs` haalt de bronnen met vaste versies op en maakt `public/data/`. Het controleert of elk gebied op de kaart gegevens en een vlag heeft en of er geen gaten of overlappen in de kaart zitten. Het resultaat staat in [`scripts/datarapport.md`](scripts/datarapport.md). Correcties staan apart in `scripts/correcties.mjs`.
+- `scripts/build-data.mjs` haalt de bronnen met vaste versies op en maakt `public/data/`. Het controleert of elk gebied op de kaart gegevens en een vlag heeft en of er geen gaten of overlappen in de kaart zitten. Het resultaat staat in [`scripts/datarapport.md`](scripts/datarapport.md). Correcties staan apart in `scripts/correcties.mjs`, de deelgebieden in `scripts/delen.mjs`. Landen en deelgebieden delen één topologie, dus hun randen sluiten precies aan.
 - `src/kaart/` is een kleine eigen WebGL2-renderer. Alle landen zitten in één buffer, de stand per land in een textuur. Een web worker bouwt de driehoeken. Het gedetailleerde niveau laadt pas bij inzoomen.
+- `src/leren.ts` kiest de vragen en houdt de voortgang bij; `src/ui/oefenen.ts` is het scherm daarvoor.
 - `src/veer.ts` is het ene veermodel achter camera, tegels en paneel. Elk doel kan op elk moment veranderen, met behoud van plaats en snelheid.
 
 ## Betwiste gebieden
@@ -35,7 +41,7 @@ Een gebied met een eigen ISO 3166-1-code krijgt een eigen tegel (249), plus Koso
 
 | Onderdeel | Bron | Licentie |
 |---|---|---|
-| Grenzen, meren | [Natural Earth](https://www.naturalearthdata.com/) 5.1.2, 1:10m | Publiek domein |
+| Grenzen, deelgebieden met hoofdsteden (aangevuld), meren | [Natural Earth](https://www.naturalearthdata.com/) 5.1.2, 1:10m | Publiek domein |
 | Inwoners (216 gebieden, 2025) | [Wereldbank, WDI, SP.POP.TOTL](https://data.worldbank.org/indicator/SP.POP.TOTL) via [datasets/population](https://github.com/datasets/population) | CC BY 4.0 |
 | Inwoners (34 gebieden, 2011-2021) | Natural Earth, POP_EST | Publiek domein |
 | Hoofdsteden, talen, munten | [mledoze/countries](https://github.com/mledoze/countries) 5.1, met correcties | ODbL 1.0 |

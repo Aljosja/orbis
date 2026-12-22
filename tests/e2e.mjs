@@ -20,7 +20,7 @@ async function open(opties, hash = '', zonderSw = true) {
 const rust = (p) => p.waitForFunction(() => { const { kaart: k, paneel: q } = wereldkaart; return k.cam.wijze === 'stil' && !k.levend.size && !k.stoten.length && k.cam.oy.stil && k.cam.ox.stil && q.p.stil; }, null, { timeout: 45000, polling: 60 });
 const stand = (p) => p.evaluate(() => { const c = wereldkaart.kaart.cam; return { x: c.x.x, y: c.y.x, z: c.z.x, b: c.b.x, p: c.p.x, wijze: c.wijze }; });
 const grond = (p, x, y) => p.evaluate(([x, y]) => wereldkaart.kaart.cam.grond(x, y), [x, y]);
-const plek = (p, iso) => p.evaluate((iso) => { const l = wereldkaart.landen.find((l) => l.i === iso), k = wereldkaart.kaart; return k.cam.scherm(...l.q[0], k.H); }, iso);
+const plek = (p, iso) => p.evaluate((iso) => { const l = wereldkaart.tegels.find((l) => l.i === iso), k = wereldkaart.kaart; return k.cam.scherm(...l.q[0], k.H); }, iso);
 const kijk = (p, x, y, z, b = 0, q = 0.55) => p.evaluate((a) => { const k = wereldkaart.kaart, c = k.cam; [c.x, c.y, c.z, c.b, c.p].forEach((v, i) => v.zet(a[i])); c.wijze = 'stil'; c.reken(); k.vuil = k.schaduwVuil = true; k.wek(); }, [x, y, z, b, q]);
 const beeld = (p, n) => p.screenshot({ path: path.join(BEELD, n + '.png') });
 const naam = (p) => p.locator('#paneel .laag:not(.oud) h2').textContent().then((t) => t.replaceAll('\u00AD', ''));
@@ -99,7 +99,7 @@ const groepen = {
     assert.deepEqual(p.fouten, []);
   },
   async zoeken() {
-    const p = await open(BREED); for (const [t, iso] of [['oekraine', 'UA'], ['belgie', 'BE'], ['curacao', 'CW'], ['reunion', 'RE'], ['holland', 'NL'], ['pretoria', 'ZA'], ['parijs', 'FR'], ['sao tome', 'ST'], ['VS', 'US'], ['niger', 'NE'], ['engeland', 'GB'], ['vatic', 'VA']]) assert.equal(await zoek(p, t), iso, t);
+    const p = await open(BREED); for (const [t, iso] of [['oekraine', 'UA'], ['belgie', 'BE'], ['curacao', 'CW'], ['reunion', 'RE'], ['holland', 'NL'], ['pretoria', 'ZA'], ['parijs', 'FR'], ['sao tome', 'ST'], ['VS', 'US'], ['niger', 'NE'], ['engeland', 'GB-ENG'], ['groot brit', 'GB'], ['schotland', 'GB-SCT'], ['texas', 'US-TX'], ['catal', 'ES-CT'], ['groningen', 'NL-GR'], ['luxemburg', 'LU'], ['vatic', 'VA']]) assert.equal(await zoek(p, t), iso, t);
     await p.fill('#q', 'zuid'); await beeld(p, 'breed-zoeken'); await p.keyboard.press('ArrowDown'); const k = await p.locator('#treffers [aria-selected=true]').getAttribute('data-iso'); await p.keyboard.press('Enter'); await p.waitForFunction((i) => location.hash === '#' + i, k);
     await p.fill('#q', 'xqz'); assert.ok((await p.locator('#treffers').innerText()).includes('Geen land gevonden')); await p.fill('#q', '');
     // alle landen hebben volledige gegevens en een vlag
@@ -119,6 +119,53 @@ const groepen = {
     await p.keyboard.press('Escape'); await rust(p); await kijk(p, 10, 45, 3); await p.mouse.move(800, 300); let w = await grond(p, 800, 300); await p.mouse.wheel(0, -300); await rust(p); let n = await grond(p, 800, 300), s = await stand(p); assert.ok(s.z > 3.6); assert.ok(Math.hypot(w[0] - n[0], w[1] - n[1]) < 0.1, 'wiel zoomt rond de cursor');
     await p.mouse.down({ button: 'right' }); await p.mouse.move(900, 240, { steps: 8 }); await p.mouse.up({ button: 'right' }); await rust(p); s = await stand(p); assert.ok(s.b > 0.3 && s.p > 0.6, `rechterknop ${s.b} ${s.p}`); assert.ok(await p.evaluate(() => wereldkaart.kaart.zweefLand >= 0 || true));
     assert.deepEqual(p.fouten, []);
+  },
+  async delen() {
+    const p = await open(MOBIEL, '#US'); assert.ok((await p.locator('#paneel').innerText()).includes('50 staten')); await p.waitForTimeout(1200); await beeld(p, 'delen-vs');
+    let [x, y] = await plek(p, 'US-TX'); await p.touchscreen.tap(x, y); await p.waitForFunction(() => location.hash === '#US-TX'); await rust(p); let t = await p.locator('#paneel .laag:not(.oud)').innerText(); for (const w of ['Texas', 'Staat', 'Austin', 'Verenigde Staten', '690.000 km²']) assert.ok(t.includes(w), `${w} in ${t}`);
+    await p.waitForSelector('.vorm svg'); await p.waitForTimeout(500); await beeld(p, 'deel-texas'); await p.tap('.hoort'); await p.waitForFunction(() => location.hash === '#US'); await rust(p); await p.goBack(); await rust(p); assert.equal(await naam(p), 'Texas');
+    // een ander land sluit het vorige weer
+    await p.evaluate(() => { location.hash = '#GB'; }); await rust(p); await p.waitForTimeout(900); { const o = await p.evaluate(() => [...wereldkaart.kaart.open.keys()].map((l) => wereldkaart.landen[l].i)); assert.ok(o.includes('GB') && !o.includes('US'), `open: ${o}`); } await beeld(p, 'delen-gb');
+    [x, y] = await plek(p, 'GB-SCT'); await p.touchscreen.tap(x, y); await p.waitForFunction(() => location.hash === '#GB-SCT'); await rust(p); await p.waitForFunction(() => document.querySelector('.laag:not(.oud) .vlag img').naturalWidth > 0); await beeld(p, 'deel-schotland');
+    await p.tap('#wereld'); await rust(p); await p.waitForFunction(() => !wereldkaart.kaart.open.size); assert.equal(await p.evaluate(() => location.hash), '');
+    // elk deelgebied heeft geometrie in beide niveaus, en zijn ankerpunt wijst hem ook echt aan
+    await p.evaluate(() => wereldkaart.kaart.laad(1)); const mis = await p.evaluate(() => { const k = wereldkaart.kaart, uit = []; wereldkaart.tegels.forEach((t, i) => { if (t.l && !k.inLand(i, ...t.q[0])) uit.push(t.i); for (const n of k.niveaus) if (!n.landVlak[2 * i + 1] || !(n.stukken[2 * i + 1] > 0)) uit.push(t.i + ' leeg'); }); return uit; }); assert.deepEqual(mis, []);
+    assert.deepEqual(p.fouten, []);
+  },
+  async delenbeeld() {
+    const p = await open(MOBIEL); for (const [h, n] of [['NL', 'nl'], ['IN', 'in'], ['CN', 'cn'], ['FR', 'fr']]) { await p.evaluate((h) => { location.hash = '#' + h; }, h); await p.waitForTimeout(300); await rust(p); await p.waitForTimeout(900); await beeld(p, 'delen-' + n); }
+    const b = await open(BREED); await kijk(b, -100, 45, 3.9); await b.waitForTimeout(1800); await beeld(b, 'delen-breed'); assert.ok(await b.evaluate(() => wereldkaart.kaart.open.size > 0), 'valt uiteen bij inzoomen');
+    assert.deepEqual([...p.fouten, ...b.fouten], []);
+  },
+  async oefenen() {
+    const p = await open(MOBIEL); await beeld(p, 'oefen-start'); await p.tap('#oefen'); await beeld(p, 'oefen-keuze'); const kl = await p.evaluate(() => [...document.querySelectorAll('#keuze button, #keuze select')].filter((b) => b.offsetHeight < 44).length); assert.equal(kl, 0);
+    // vind het: goed, fout, weet ik niet
+    await p.tap('#keuze [data-doe=start]'); await rust(p); await p.waitForTimeout(400); await beeld(p, 'oefen-vind'); const vraag = () => p.evaluate(() => { const o = wereldkaart.oefenen; return o.vragen[o.nr]?.i; });
+    assert.equal(await p.evaluate(() => wereldkaart.kaart.labels.aantalNamen), 0, 'namen verborgen');
+    const tikOp = async (iso) => { const q = await p.evaluate((i) => { const t = wereldkaart.tegels.find((t) => t.i === i), s = Math.min(5, Math.max(2, 6 - Math.log2(Math.sqrt(t.g) + 0.01))); return [...t.q[0], s]; }, iso); await kijk(p, ...q); await p.waitForTimeout(500); const [x, y] = await plek(p, iso); await p.touchscreen.tap(x, y); };
+    let v = await vraag(); await tikOp(v); await p.waitForSelector('.terug.goed'); await beeld(p, 'oefen-goed'); await p.waitForFunction(() => wereldkaart.oefenen.nr === 1);
+    v = await vraag(); await tikOp(v === 'FR' ? 'DE' : 'FR'); await p.waitForSelector('.terug.fout'); await rust(p); await p.waitForTimeout(400); await beeld(p, 'oefen-fout'); await p.tap('[data-doe=verder]');
+    for (let i = 2; i < 10; i++) { await p.waitForFunction((i) => wereldkaart.oefenen.nr === i && wereldkaart.oefenen.open, i); await p.tap('[data-doe=weet]'); await p.tap('[data-doe=verder]'); }
+    assert.ok((await p.locator('.blad').innerText()).includes('1 van de 10 goed')); await rust(p); await p.waitForTimeout(1500); await beeld(p, 'oefen-uitslag');
+    const s = await p.evaluate(() => JSON.parse(localStorage.getItem('wereldkaart.geleerd'))); assert.equal(Object.values(s).filter((q) => q[0] === 1).length, 1); assert.equal(Object.values(s).filter((q) => q[0] === -1).length, 9);
+    await p.tap('.blad [data-doe=stop]'); await rust(p); assert.ok(await p.locator('#oefen').isVisible()); assert.ok(await p.locator('#quiz').isHidden()); assert.equal(await p.evaluate(() => wereldkaart.kaart.geheim), false);
+    assert.deepEqual(p.fouten, []);
+  },
+  async vlaggen() {
+    let v; const p = await open(MOBIEL), vraag = () => p.evaluate(() => { const o = wereldkaart.oefenen; return o.vragen[o.nr]?.i; });
+    // de drie keuzevormen, met het goede antwoord; de terugknop sluit de ronde
+    for (const f of ['vlaggen', 'herken', 'steden']) { await p.tap('#oefen'); await p.locator(`#keuze [value=${f}]`).tap(); await p.selectOption('#keuze select', f === 'steden' ? 'US' : 'wereld'); await p.tap('#keuze [data-doe=start]'); await rust(p); await p.waitForTimeout(500); assert.equal(await p.locator('.opties button').count(), 4); if (f !== 'steden') assert.ok(await p.evaluate(() => [...document.querySelectorAll('#quiz img')].every((i) => i.naturalWidth > 0))); await beeld(p, 'oefen-' + f); v = await vraag(); await p.tap(`.opties [data-iso="${v}"]`); await p.waitForSelector('.opties .goed'); await beeld(p, `oefen-${f}-goed`); await p.goBack(); await p.waitForFunction(() => document.querySelector('#quiz').hidden); await rust(p); }
+    assert.deepEqual(p.fouten, []);
+  },
+  async ontdekt() {
+    const p = await open(MOBIEL);
+    // ontdekte wereld, ook na herladen
+    await p.evaluate(() => { const g = {}; for (const l of wereldkaart.landen) if (/Europa|Zuid-Amerika/.test(l.r)) g[l.i] = l.r === 'Zuid-Amerika' ? [1, 0, 0] : [3, 2, 1]; localStorage.setItem('wereldkaart.geleerd', JSON.stringify(g)); }); await p.reload(); await p.waitForSelector('html[data-klaar]'); await rust(p); await p.waitForTimeout(500); await beeld(p, 'glazuur-gewoon');
+    await p.tap('#oefen'); await beeld(p, 'oefen-keuze-2'); await p.tap('[data-doe=ontdekt]'); await rust(p); await p.waitForTimeout(1500); await beeld(p, 'ontdekt'); await p.tap('#ontdekt'); await p.waitForFunction(() => wereldkaart.kaart.klei.x === 0);
+    // wissen vraagt eerst om bevestiging
+    await p.tap('#oefen'); await p.tap('.wis'); assert.ok(await p.evaluate(() => localStorage.getItem('wereldkaart.geleerd'))); await p.tap('.wis'); assert.equal(await p.evaluate(() => localStorage.getItem('wereldkaart.geleerd')), null);
+    const b = await open({ ...BREED, colorScheme: 'dark' }); await b.click('#oefen'); await b.locator('#keuze [value=vlaggen]').check({ force: true }); await b.click('#keuze [data-doe=start]'); await rust(b); await b.waitForTimeout(500); await beeld(b, 'oefen-breed-donker');
+    assert.deepEqual([...p.fouten, ...b.fouten], []);
   },
   async pwa() {
     const c = await browser.newContext({ ...MOBIEL }), p = await c.newPage(); await p.goto(URL_); await p.waitForSelector('html[data-klaar]');
