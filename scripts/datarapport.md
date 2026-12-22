@@ -6,6 +6,7 @@ Gemaakt door `npm run data`.
 - Zonder volledige gegevens: 0
 - Peiljaren inwoneraantal: 2011 (1), 2016 (9), 2017 (8), 2018 (4), 2019 (7), 2020 (4), 2021 (1), 2025 (216)
 - Vlakken: Rusland 215, Fiji 44
+- Deelgebieden: 361 in 18 landen, 347 met hoofdplaats
 
 ## Problemen
 
@@ -79,6 +80,28 @@ Geen.
 
 ## Let op
 
+- US: 0.88 graad landsgrens sluit niet punt voor punt aan
+- NL: 0.23 graad landsgrens sluit niet punt voor punt aan
+- BE: 0.14 graad landsgrens sluit niet punt voor punt aan
+- DE: 0.19 graad landsgrens sluit niet punt voor punt aan
+- FR: 0.46 graad landsgrens sluit niet punt voor punt aan
+- ES: 1.46 graad landsgrens sluit niet punt voor punt aan
+- IT: 0.70 graad landsgrens sluit niet punt voor punt aan
+- CH: 0.14 graad landsgrens sluit niet punt voor punt aan
+- AT: 0.08 graad landsgrens sluit niet punt voor punt aan
+- CA: 2.86 graad landsgrens sluit niet punt voor punt aan
+- AU: 0.06 graad landsgrens sluit niet punt voor punt aan
+- BR: 0.91 graad landsgrens sluit niet punt voor punt aan
+- MX: los stuk van 0.012 graad² bij MX-YUC
+- MX: 0.19 graad landsgrens sluit niet punt voor punt aan
+- IN-GJ: bijgeknipt op de landsgrens
+- IN-AP: bijgeknipt op de landsgrens
+- IN-TN: bijgeknipt op de landsgrens
+- IN: los stuk van 0.207 graad² bij IN-LA
+- IN: 30.70 graad landsgrens sluit niet punt voor punt aan
+- CN-YN: bijgeknipt op de landsgrens
+- CN: 17.73 graad landsgrens sluit niet punt voor punt aan
+- AR: 0.10 graad landsgrens sluit niet punt voor punt aan
 - AI Anguilla: inwoneraantal uit Natural Earth (2018)
 - AQ Antarctica: inwoneraantal uit Natural Earth (2019)
 - AX Åland: inwoneraantal uit Natural Earth (2019)

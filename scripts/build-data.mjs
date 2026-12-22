@@ -12,6 +12,7 @@ import polylabel from 'polylabel';
 import clip from 'polygon-clipping';
 import { optimize } from 'svgo';
 import * as C from './correcties.mjs';
+import * as D from './delen.mjs';
 
 const require = createRequire(import.meta.url);
 const wortel = path.resolve(import.meta.dirname, '..');
@@ -119,8 +120,57 @@ for (const f of await ne('ne_10m_admin_0_disputed_areas')) {
 const codes = bron.map((f) => f.properties.ISO_A2_EH);
 if (new Set(codes).size !== codes.length || codes.some((c) => !/^[A-Z]{2}$/.test(c))) fout.push('dubbele of ongeldige ISO-codes op de kaart');
 
+/* ---------------------------------------------------------------- deelgebieden: zelfde punten als de landsgrens, zodat alles in één topologie past */
+const delen = [];
+{
+  const bronD = await ne('ne_10m_admin_1_states_provinces'), gb = (await ne('ne_10m_admin_0_map_subunits')).filter((f) => f.properties.ADM0_A3 === 'GBR');
+  const sl = (p) => p[0].toFixed(6) + ',' + p[1].toFixed(6), rand = (a, b) => { const p = sl(a), q = sl(b); return p < q ? p + '|' + q : q + '|' + p; };
+  const tussen = new Map(); // landsgrensstuk → punten die een binnengrens daar toevoegt
+  for (const [land, L] of Object.entries(D.LANDEN)) {
+    const groep = new Map(), thuis = opNr(land), stukken = vlakken(thuis.geometry);
+    for (const f of land === 'GB' ? gb : bronD.filter((f) => f.properties.iso_a2 === land)) {
+      const p = f.properties; let id = land === 'GB' ? 'GB-' + p.SU_A3 : L.regio ? land + '-' + (p.region === 'Melilla' ? 'ML' : p.region_cod.slice(3).trim()) : p.iso_3166_2;
+      if (id in D.OVER) id = D.OVER[id]; if (!id) continue;
+      const g = groep.get(id) ?? groep.set(id, { id, naam: D.NAMEN[id] ?? p.name_nl, delen: [] }).get(id); g.delen.push(...vlakken(f.geometry));
+    }
+    // Volgt onze landsgrens een andere betwiste rand dan de bron, dan knippen we de stukken erop bij.
+    if (land === 'IN' || land === 'CN') for (const g of groep.values()) {
+      const buiten = g.delen.some((v) => v[0].filter((q) => !stukken.some((w) => binnen(q, w[0]) || w[0].some((z) => sl(z) === sl(q)))).length > 2);
+      if (buiten) { g.delen = clip.intersection(g.delen, stukken); let_op.push(`${g.id}: bijgeknipt op de landsgrens`); }
+    }
+    const inDeel = (q, v) => binnen(q, v[0]) && !v.slice(1).some((r) => binnen(q, r));
+    for (const g of groep.values()) g.delen = g.delen.filter((v) => { if (Math.abs(opp(v[0])) < 1e-7) return false; const q = polylabel(v, 0.0005); return stukken.some((w) => inDeel(q, w)); });
+    // Wat overblijft van het land gaat naar het dichtstbijzijnde stuk.
+    const rest = land === 'IN' || land === 'CN' ? clip.difference(stukken, ...[...groep.values()].map((g) => g.delen)) : stukken.filter((w) => { const q = polylabel(w, 0.0005); return ![...groep.values()].some((g) => g.delen.some((v) => inDeel(q, v))); });
+    for (const v of rest) {
+      const o = Math.abs(opp(v[0])); if (o < 1e-6) continue;
+      let best = null, bd = 1e9; for (const g of groep.values()) for (const w of g.delen) for (const z of w[0]) for (const q of [v[0][0], v[0][v[0].length >> 1]]) { const d = Math.hypot(z[0] - q[0], z[1] - q[1]); if (d < bd) { bd = d; best = g; } }
+      best.delen = land === 'IN' || land === 'CN' ? clip.union(best.delen, [v]) : [...best.delen, v]; if (o > 0.001) let_op.push(`${land}: los stuk van ${o.toFixed(3)} graad² bij ${best.id}`);
+    }
+    if (groep.size !== D.AANTAL[land]) fout.push(`${land}: ${groep.size} deelgebieden in plaats van ${D.AANTAL[land]}`);
+    // Punten waar een binnengrens op de landsgrens uitkomt, moeten ook in de landsgrens zelf zitten.
+    const vanLand = new Set(stukken.flatMap((v) => v.flatMap((r) => r.slice(1).map((q, i) => rand(r[i], q))))), tel = new Map();
+    for (const g of groep.values()) for (const v of g.delen) for (const r of v) for (let i = 1; i < r.length; i++) { const k = rand(r[i - 1], r[i]); tel.set(k, [(tel.get(k)?.[0] ?? 0) + 1, r[i - 1], r[i]]); }
+    const buur = new Map(); for (const [k, [n, a, b]] of tel) if (n % 2 && !vanLand.has(k)) for (const [x, y] of [[a, b], [b, a]]) (buur.get(sl(x)) ?? buur.set(sl(x), []).get(sl(x))).push(y);
+    let mis = 0;
+    for (const v of stukken) for (const r of v) for (let i = 1; i < r.length; i++) {
+      const a = r[i - 1], b = r[i]; if (sl(a) === sl(b) || tel.has(rand(a, b))) continue;
+      let pad = null; const zoek = (q, tot, gezien) => { if (pad || tot.length > 9) return; for (const z of buur.get(sl(q)) ?? []) { if (sl(z) === sl(b)) { if (tot.length) pad = tot; return; } if (!gezien.has(sl(z))) zoek(z, [...tot, z], new Set([...gezien, sl(z)])); if (pad) return; } };
+      zoek(a, [], new Set([sl(a)])); if (pad) { tussen.set(sl(a) + '|' + sl(b), pad); tussen.set(sl(b) + '|' + sl(a), [...pad].reverse()); } else mis += Math.hypot(a[0] - b[0], a[1] - b[1]);
+    }
+    const som = (vs) => vs.reduce((s, v) => s + v.reduce((q, r, i) => q + (i ? -1 : 1) * Math.abs(opp(r)), 0), 0), A = som(stukken), B = [...groep.values()].reduce((s, g) => s + som(g.delen), 0);
+    if (Math.abs(A - B) / A > 0.002) fout.push(`${land}: deelgebieden bedekken ${(100 * B / A).toFixed(2)}% van het land`);
+    if (mis > 0.05) let_op.push(`${land}: ${mis.toFixed(2)} graad landsgrens sluit niet punt voor punt aan`);
+    delen.push(...[...groep.values()].sort((a, b) => (a.id < b.id ? -1 : 1)).map((g) => ({ ...g, land })));
+  }
+  for (const f of bron) f.geometry = { type: 'MultiPolygon', coordinates: vlakken(f.geometry).map((v) => v.map((r) => r.flatMap((q, i) => (i ? [...(tussen.get(sl(r[i - 1]) + '|' + sl(q)) ?? []), q] : [q])))) };
+}
+const tegels = [...codes, ...delen.map((d) => d.id)], nLand = codes.length;
+if (new Set(tegels).size !== tegels.length) fout.push('dubbele codes bij de deelgebieden');
+
 const objecten = {};
 for (const f of bron) { const iso = f.properties.ISO_A2_EH; objecten[iso] = { type: 'GeometryCollection', geometries: vlakken(f.geometry).map((p) => ({ type: 'Polygon', coordinates: kaartvlak(p, iso) })) }; }
+for (const d of delen) objecten[d.id] = { type: 'GeometryCollection', geometries: d.delen.map((p) => ({ type: 'Polygon', coordinates: kaartvlak(p, '') })) };
 const topo = topology(objecten, 2e6);
 const buren = neighbors(codes.map((c) => ({ type: 'GeometryCollection', geometries: topo.objects[c].geometries })));
 const eenheid = topo.transform.scale;
@@ -129,11 +179,11 @@ const punten = (i, tol) => { const a = glad.arcs[i < 0 ? ~i : i].filter((p) => p
 const ringVan = (arcs, tol) => arcs.flatMap((i, n) => { const p = punten(i, tol); return n ? p.slice(1) : p; });
 
 // Per land één samengevoegde vorm: hiermee verdwijnt ook de kunstmatige naad op 180° in Rusland en Fiji.
-const vormen = codes.map((c) => mergeArcs(topo, topo.objects[c].geometries).arcs);
+const vormen = tegels.map((c) => mergeArcs(topo, topo.objects[c].geometries).arcs);
 const vol = () => 0;
 const maten = vormen.map((ps) => ps.map((p) => Math.abs(opp(ringVan(p[0], vol)))));
 const klein = new Set(); // bogen van kleine landen houden al hun punten
-vormen.forEach((ps, l) => { if (Math.max(...maten[l]) < 0.6) ps.forEach((p) => p.flat().forEach((i) => klein.add(i < 0 ? ~i : i))); });
+vormen.forEach((ps, l) => { if (Math.max(...maten[l]) < (l < nLand ? 0.6 : 0.12)) ps.forEach((p) => p.flat().forEach((i) => klein.add(i < 0 ? ~i : i))); });
 
 const NIVEAUS = [{ naam: 'kaart-0', tol: 0.018, eiland: 0.05, kleinTol: 0.0008 }, { naam: 'kaart-1', tol: 0.0004, eiland: 0.0004, kleinTol: 0.00001 }];
 const STAP = 0.0005;
@@ -148,7 +198,7 @@ const niveauVormen = NIVEAUS.map((nv) => {
   return { nv, tol, landen: vormen.map((ps, l) => {
     const max = Math.max(...maten[l]);
     const sorteer = ps.map((p, k) => ({ p, m: maten[l][k] })).sort((a, b) => b.m - a.m);
-    return sorteer.filter(({ p, m }, k) => k === 0 || ((m >= nv.eiland || (max < 0.6 && m > max * 0.02)) && ringVan(p[0], tol).length > 4))
+    return sorteer.filter(({ p, m }, k) => k === 0 || ((m >= nv.eiland || (l < nLand && max < 0.6 && m > max * 0.02)) && ringVan(p[0], tol).length > 4))
       .map(({ p }) => p.filter((r, k) => k === 0 || ringVan(r, tol).length > 4));
   }) };
 });
@@ -239,9 +289,28 @@ for (const i of volgorde) {
 tint.forEach((t, i) => { landen[i].k = t; if (buren[i].some((j) => j !== i && tint[j] === t)) let_op.push(`${codes[i]}: buur met dezelfde tint`); });
 fs.writeFileSync(path.join(UIT, 'landen.json'), JSON.stringify(landen));
 
+/* ---------------------------------------------------------------- gegevens van de deelgebieden */
+const plaatsen = (await ne('ne_10m_populated_places')).filter((f) => /capital/i.test(f.properties.FEATURECLA)), f3 = (n) => Math.round(n * 1000) / 1000;
+const burenD = neighbors(tegels.slice(nLand).map((c) => ({ type: 'GeometryCollection', geometries: topo.objects[c].geometries })));
+const lijstD = delen.map((d, i) => {
+  const l = nLand + i, L = D.LANDEN[d.land], ps = vol0[l], groot = ps[0].m, kort = d.id.slice(3);
+  if (!d.naam) fout.push(`${d.id}: geen naam`);
+  const erin = plaatsen.filter((f) => f.properties.FEATURECLA !== 'Admin-1 region capital' && d.delen.some((v) => binnen(f.geometry.coordinates, v[0]) && !v.slice(1).some((r) => binnen(f.geometry.coordinates, r))));
+  const h = d.id in D.HOOFD ? D.HOOFD[d.id] : erin.length === 1 ? erin[0].properties.NAME_NL ?? erin[0].properties.NAME : (let_op.push(`${d.id} ${d.naam}: ${erin.length} hoofdplaatsen in de bron${erin.length ? ' (' + erin.map((f) => f.properties.NAME).join(', ') + ')' : ''}`), null);
+  const hoofd = ps.filter((q) => q.m > groot * 0.05).map((q) => doos(q.r[0])), [ax, ay] = polylabel(ps[0].r, Math.sqrt(groot) / 80);
+  const m = ps.reduce((s, p) => s + p.r.reduce((q, r, k) => q + (k ? -1 : 1) * Math.abs(opp(r)), 0), 0);
+  if (!(m > 0)) fout.push(`${d.id}: oppervlak ${m}`);
+  return { i: d.id, n: d.naam, a: D.ALIAS[d.id], l: d.land, y: L.ander?.[kort] ?? L.soort, h: h ?? undefined, w: Math.round(m * 63.71007 ** 2), k: 0, v: [0, 1, 2, 3].map((z) => f3((z < 2 ? Math.min : Math.max)(...hoofd.map((b) => b[z])))), g: +groot.toPrecision(3), q: [[f3(ax), f3(ay)]] };
+});
+{ // vijf toonverschillen binnen de kleur van het land
+  const toon = Array(delen.length).fill(-1);
+  for (const i of delen.map((_, i) => i).sort((a, b) => lijstD[b].g - lijstD[a].g)) { const straf = [0, 0.01, 0.02, 0.03, 0.04]; toon.forEach((t, j) => { if (t < 0 || delen[j].land !== delen[i].land) return; straf[t] += burenD[i].includes(j) ? 100 : 3 / (3 + Math.hypot(lijstD[i].q[0][0] - lijstD[j].q[0][0], lijstD[i].q[0][1] - lijstD[j].q[0][1])); }); toon[i] = straf.indexOf(Math.min(...straf)); lijstD[i].k = toon[i]; }
+}
+fs.writeFileSync(path.join(UIT, 'delen.json'), JSON.stringify({ landen: Object.fromEntries(Object.entries(D.LANDEN).map(([k, v]) => [k, [v.veel, v.een]])), delen: lijstD }));
+
 /* ---------------------------------------------------------------- vlaggen */
 const vlagmap = path.join(path.dirname(require.resolve('flag-icons/package.json')), 'flags/4x3'), vlaggen = {};
-for (const iso of codes) {
+for (const iso of [...codes, 'GB-ENG', 'GB-SCT', 'GB-WLS', 'GB-NIR', 'ES-CT', 'ES-GA', 'ES-PV']) {
   const p = path.join(vlagmap, iso.toLowerCase() + '.svg');
   if (!fs.existsSync(p)) { fout.push(`${iso}: geen vlag`); continue; }
   vlaggen[iso] = optimize(fs.readFileSync(p, 'utf8'), { multipass: true, floatPrecision: 1, plugins: [{ name: 'preset-default' }] }).data;
@@ -250,12 +319,13 @@ fs.writeFileSync(path.join(UIT, 'vlaggen.json'), JSON.stringify(vlaggen));
 
 /* ---------------------------------------------------------------- controle en rapport */
 const oost = (iso) => vormen[codes.indexOf(iso)].length;
-const plek = (lon, lat) => { const q = projecteer(lon, lat); return codes[vol0.findIndex((ps) => ps.some((p) => binnen(q, p.r[0]) && !p.r.slice(1).some((r) => binnen(q, r))))]; };
+const plek = (lon, lat, deel = false) => { const q = projecteer(lon, lat); return tegels[(deel ? nLand : 0) + vol0.slice(deel ? nLand : 0, deel ? undefined : nLand).findIndex((ps) => ps.some((p) => binnen(q, p.r[0]) && !p.r.slice(1).some((r) => binnen(q, r))))]; };
 for (const [n, lon, lat, w] of [['Simferopol', 34.1, 44.95, 'UA'], ['Pristina', 21.16, 42.66, 'XK'], ['Laâyoune', -13.1, 27.1, 'EH'], ['Dakhla', -15.7, 23.9, 'EH'], ['Hargeisa', 44.06, 9.56, 'SO'], ['Kyrenia', 33.3, 35.25, 'CY'], ['Tsjoekotka', 185, 67, 'RU'], ['Taveuni', 180.05, -16.85, 'FJ'], ['Maseru', 27.6, -29.5, 'LS'], ['Vaticaan', 12.4533, 41.9035, 'VA'], ['Bir Tawil', 33.75, 21.87, 'EG'], ['Donetsk', 37.8, 48, 'UA'], ['Golan', 35.75, 32.98, 'SY'], ['Srinagar', 74.8, 34.1, 'IN'], ['Gilgit', 74.3, 35.9, 'PK'], ['Oost-Jeruzalem', 35.24, 31.82, 'PS'], ['Baikonoer', 63.3, 45.8, 'KZ']]) {
   const g = plek(lon, lat); if (w === '?') let_op.push(`${n} ligt op de kaart in ${g ?? 'geen land'}`); else if (g !== w) fout.push(`${n}: verwacht ${w}, gevonden ${g}`);
 }
+for (const [n, lon, lat, w] of [['Edinburgh', -3.3, 55.9, 'GB-SCT'], ['Austin', -97.7, 30.3, 'US-TX'], ['Honolulu', -157.8, 21.4, 'US-HI'], ['Washington', -77.02, 38.9, 'US-DC'], ['Lelystad', 5.5, 52.5, 'NL-FL'], ['Groningen', 6.57, 53.2, 'NL-GR'], ['Brussel', 4.36, 50.84, 'BE-BRU'], ['Marseille', 5.5, 43.4, 'FR-PAC'], ['Palermo', 13.4, 37.9, 'IT-82'], ['Srinagar', 74.8, 34.1, 'IN-JK'], ['Itanagar', 93.6, 27.1, 'IN-AR'], ['Lhasa', 91.1, 29.6, 'CN-XZ'], ['Canberra', 149.1, -35.4, 'AU-ACT']]) { const g = plek(lon, lat, true); if (g !== w) fout.push(`${n}: verwacht ${w}, gevonden ${g}`); }
 const jaren = {}; landen.forEach((l) => { jaren[l.j] = (jaren[l.j] ?? 0) + 1; });
-const rapport = `# Datarapport\n\nGemaakt door \`npm run data\`.\n\n- Gebieden op de kaart: ${codes.length} (249 met ISO 3166-1-code, plus Kosovo met XK)\n- Zonder volledige gegevens: ${fout.length}\n- Peiljaren inwoneraantal: ${Object.entries(jaren).map(([j, n]) => `${j} (${n})`).join(', ')}\n- Vlakken: Rusland ${oost('RU')}, Fiji ${oost('FJ')}\n\n## Problemen\n\n${fout.map((f) => '- ' + f).join('\n') || 'Geen.'}\n\n## Betwiste gebieden ingevuld\n\n${ingevuld.map((f) => '- ' + f).join('\n')}\n\n## Let op\n\n${let_op.map((f) => '- ' + f).join('\n')}\n`;
+const rapport = `# Datarapport\n\nGemaakt door \`npm run data\`.\n\n- Gebieden op de kaart: ${codes.length} (249 met ISO 3166-1-code, plus Kosovo met XK)\n- Zonder volledige gegevens: ${fout.length}\n- Peiljaren inwoneraantal: ${Object.entries(jaren).map(([j, n]) => `${j} (${n})`).join(', ')}\n- Vlakken: Rusland ${oost('RU')}, Fiji ${oost('FJ')}\n- Deelgebieden: ${delen.length} in ${Object.keys(D.LANDEN).length} landen, ${lijstD.filter((d) => d.h).length} met hoofdplaats\n\n## Problemen\n\n${fout.map((f) => '- ' + f).join('\n') || 'Geen.'}\n\n## Betwiste gebieden ingevuld\n\n${ingevuld.map((f) => '- ' + f).join('\n')}\n\n## Let op\n\n${let_op.map((f) => '- ' + f).join('\n')}\n`;
 fs.writeFileSync(path.join(wortel, 'scripts/datarapport.md'), rapport);
 console.log(rapport);
 for (const f of fs.readdirSync(UIT)) console.log(f, (fs.statSync(path.join(UIT, f)).size / 1024).toFixed(0) + ' kB');

@@ -11,11 +11,11 @@ export const NAMEN = {
 
 /** Extra zoektermen. */
 export const ALIAS = {
-  NL: 'Holland', GB: 'VK Engeland Schotland Wales Noord-Ierland Groot-Brittannië UK', US: 'VS Amerika USA', BY: 'Wit-Rusland', MM: 'Birma', SZ: 'Swaziland',
+  NL: 'Holland', GB: 'VK Groot-Brittannië UK', US: 'VS Amerika USA', BY: 'Wit-Rusland', MM: 'Birma', SZ: 'Swaziland',
   CD: 'DRC Zaïre Democratische Republiek Congo', CG: 'Republiek Congo', PS: 'Palestijnse gebieden Gaza Westelijke Jordaanoever', CZ: 'Tsjechische Republiek', MK: 'Macedonië',
   TL: 'Timor-Leste', KP: 'Democratische Volksrepubliek Korea', KR: 'Republiek Korea', CV: 'Cabo Verde', CI: "Côte d'Ivoire", KY: 'Caymaneilanden Cayman', VA: 'Heilige Stoel',
   AE: 'VAE Dubai Emiraten', EH: 'West-Sahara Sahrawi', TR: 'Türkiye', BQ: 'Bonaire Sint Eustatius Saba BES', SJ: 'Svalbard', MD: 'Moldova', FM: 'Micronesië', MO: 'Macao', HK: 'Hong Kong',
-  AX: 'Ålandseilanden', UA: 'Krim', SO: 'Somaliland', TW: 'Formosa', CN: 'Volksrepubliek China', GR: 'Hellas', ES: 'Canarische Eilanden Balearen', PT: 'Azoren Madeira', IN: 'Bharat',
+  AX: 'Ålandseilanden', UA: 'Krim', SO: 'Somaliland', TW: 'Formosa', CN: 'Volksrepubliek China', GR: 'Hellas', PT: 'Azoren Madeira', IN: 'Bharat',
   SH: 'Saint Helena', FK: 'Malvinas', LK: 'Ceylon', GL: 'Kalaallit Nunaat', NZ: 'Aotearoa', KM: 'Comoren', MF: 'Sint-Maarten', DE: 'Bondsrepubliek'
 };
 
