@@ -130,6 +130,8 @@ export class Aarde {
   /** Hoogte van de grond in km zoals getekend. */
   grond(lon: number, lat: number) { const u = (lon + 180) / 360, v = mercator(lat), b = this.hoogteBron(HOOGTE_MAX, u, v); return b ? this.lees(b, u, v) : 0; }
 
+  /** Is de hoogte hier al bekend, minstens grof? */
+  kentGrond(lon: number, lat: number) { const b = this.hoogteBron(HOOGTE_MAX, (lon + 180) / 360, mercator(lat)); return !!b && b.z >= 6; }
   /** Hoogte van de grond midden in een tegel op niveau 14. */
   lees2(x: number, y: number) { const u = (x + 0.5) / 16384, v = (y + 0.5) / 16384, b = this.hoogteBron(HOOGTE_MAX, u, v); return b ? this.lees(b, u, v) : 0; }
   scherpeFoto(z: number, x: number, y: number) { return this.knoop(z, x, y).nl === 2; }

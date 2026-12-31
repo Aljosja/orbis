@@ -8,6 +8,7 @@
   "scripts": {
     "data": "node scripts/build-data.mjs",
     "zones": "node scripts/zones.mjs",
+    "steden": "node scripts/steden.mjs",
     "icons": "node scripts/icons.mjs",
     "dev": "vite",
     "controle": "tsc",
@@ -17,6 +18,7 @@
   },
   "devDependencies": {
     "@fontsource-variable/familjen-grotesk": "^5.3.1",
+    "all-the-cities": "^3.1.0",
     "cldr-localenames-full": "^49.0.0",
     "cldr-numbers-full": "^49.0.0",
     "earcut": "^3.2.5",

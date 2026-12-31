@@ -3,7 +3,7 @@ import { Veer, rustig, wek } from '../veer';
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** Zoeken op naam, andere namen en hoofdstad, zonder op accenten te letten. */
-export function vind(vraag: string, max = 8): { l: Tegel; bij: string }[] {
+export function vind(vraag: string, max = 8): { l: Tegel; bij: string; s: number }[] {
   const q = kaal(vraag); if (!q) return [];
   const uit: { l: Tegel; bij: string; s: number }[] = [];
   for (const l of tegels) {

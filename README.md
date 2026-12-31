@@ -6,7 +6,7 @@ Een PWA met een tastbare 2,5D-wereldkaart. Sleep, knijp, draai en kantel; tik op
 - **Oefenen:** landen vinden, vlaggen en hoofdsteden, per werelddeel of binnen een land. Wat je fout had, komt vaker terug.
 - **Ontdekte wereld:** elk goed antwoord geeft een land een laag glazuur; drie lagen is ontdekt. De voortgang staat alleen op het toestel.
 - **Welke dag is het waar:** een laag die elke tegel kleurt naar de datum ter plaatse, met live aftellen tot middernacht.
-- **Vliegen:** met een papieren vliegtuigje over satellietbeelden van de echte aarde, met bergen. Laag boven steden verschijnen 3D-gebouwen, en boven Nederland luchtfoto's van 25 cm per pixel. Sturen met je duim, de muis of het toetsenbord. Dit onderdeel heeft internet nodig.
+- **Vliegen:** met een papieren vliegtuigje over satellietbeelden van de echte aarde, met bergen. Laag boven steden verschijnen 3D-gebouwen, en boven Nederland luchtfoto's van 25 cm per pixel. Sturen met je duim, de muis of het toetsenbord; linksboven spring je naar een andere stad of een ander land. Dit onderdeel heeft internet nodig.
 
 **Live:** https://aljosja.github.io/orbis/
 
@@ -24,6 +24,7 @@ node tests/vragen.mjs         # controle van de oefenvragen, zonder browser
 node tests/prestaties.mjs 4   # framerate en JavaScript-tijd, CPU 4x vertraagd
 npm run data       # gegevens opnieuw samenstellen
 npm run zones      # tijdzones per tegel opnieuw samenstellen
+npm run steden     # stedenlijst voor het vliegen opnieuw samenstellen
 npm run icons      # app-iconen opnieuw tekenen
 ```
 
@@ -56,6 +57,7 @@ Een gebied met een eigen ISO 3166-1-code krijgt een eigen tegel (249), plus Koso
 | Satellietbeelden bij het vliegen | [EOxCloudless](https://cloudless.eox.at) van EOX IT Services GmbH (bevat bewerkte Copernicus Sentinel-gegevens 2016 en 2017) | CC BY 4.0 |
 | Luchtfoto's van Nederland bij het vliegen | [Beeldmateriaal Nederland](https://www.beeldmateriaal.nl) via [PDOK](https://www.pdok.nl) | CC BY 4.0 |
 | Gebouwen bij het vliegen | [OpenFreeMap](https://openfreemap.org) © [OpenMapTiles](https://www.openmaptiles.org/), gegevens van [OpenStreetMap](https://www.openstreetmap.org/copyright) | ODbL 1.0 |
+| Steden bij het vliegen | [GeoNames](https://www.geonames.org/) via [all-the-cities](https://github.com/zeke/all-the-cities) 3.1, Nederlandse namen van Natural Earth | CC BY 4.0 |
 | Hoogte bij het vliegen | [Terrain Tiles](https://registry.opendata.aws/terrain-tiles) van Mapzen | Per bron, zie `public/licenties.txt` |
 | Letter | [Familjen Grotesk](https://github.com/Familjen/Familjen-Grotesk) | SIL OFL 1.1 |
 | Driehoeken | [earcut](https://github.com/mapbox/earcut) | ISC |

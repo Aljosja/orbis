@@ -160,8 +160,11 @@ svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-l
 #vlucht canvas,#vlucht .stuur{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 #vlucht header{position:absolute;top:calc(10px + env(safe-area-inset-top));left:calc(12px + env(safe-area-inset-left));right:calc(12px + env(safe-area-inset-right));display:flex;justify-content:space-between;align-items:flex-start;gap:10px;pointer-events:none}
 #vlucht header .rond{pointer-events:auto}
-#vlucht .meters{min-width:0;padding:9px 16px 10px;border-radius:17px;background:var(--vlak);box-shadow:var(--schaduw)}
-#vlucht .waar{font-size:18px;font-weight:700;line-height:1.2;letter-spacing:-.01em;overflow-wrap:break-word}
+#vlucht .meters{position:relative;pointer-events:auto;min-width:0;padding:9px 16px 10px;border-radius:17px;background:var(--vlak);box-shadow:var(--schaduw)}
+#vlucht .meters p{display:flex;align-items:center;justify-content:space-between;gap:10px}#vlucht .meters p svg{width:20px;flex:none;color:var(--accent);stroke-width:2.4}
+#vlucht .ga{position:absolute;inset:0;border-radius:inherit}
+#vlucht .wolk{position:absolute;inset:0;display:grid;place-items:center;padding:24px;background:#dfe9f3;color:#1f1b3a;font-size:26px;font-weight:700;letter-spacing:-.015em;text-align:center;opacity:0;transition:opacity .7s;pointer-events:none}#vlucht .wolk.dicht{opacity:1;transition-duration:.18s}
+#vlucht .waar{min-width:0;font-size:18px;font-weight:700;line-height:1.2;letter-spacing:-.01em;overflow-wrap:break-word}
 #vlucht dl{display:flex;flex-wrap:wrap;gap:0 14px;margin-top:3px}#vlucht dt{font-size:13px;color:var(--zacht)}#vlucht dd{margin:0;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums;white-space:nowrap}
 #vlucht [data-m=v]{min-width:6.4em}#vlucht [data-m=h]{min-width:4.1em}#vlucht [data-m=k]{min-width:3.9em}
 #vlucht .stick{position:absolute;top:0;left:0;width:0;height:0;pointer-events:none}
@@ -173,4 +176,10 @@ svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-l
 #vlucht .uitleg,#vlucht .bericht{position:absolute;left:50%;translate:-50% 0;width:max-content;max-width:min(400px,100vw - 48px);padding:11px 17px;border-radius:15px;background:#1f1b3ae6;color:#fff;font-weight:600;line-height:1.3;text-align:center;text-wrap:balance;pointer-events:none}
 #vlucht .uitleg{top:calc(108px + env(safe-area-inset-top));transition:opacity .5s}#vlucht .uitleg.weg{opacity:0}#vlucht .bericht{top:52%}
 #vlucht .bron{position:absolute;left:calc(12px + env(safe-area-inset-left));right:calc(12px + env(safe-area-inset-right));bottom:calc(5px + env(safe-area-inset-bottom));font-size:11px;line-height:1.3;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000;pointer-events:none}#vlucht .bron a{color:inherit;pointer-events:auto}
+.ganaar{position:fixed;inset:calc(10px + env(safe-area-inset-top)) auto auto calc(12px + env(safe-area-inset-left));margin:0;width:min(400px,100vw - 24px);max-width:none;max-height:calc(var(--hoog,100dvh) - 20px - env(safe-area-inset-top));padding:0;border:0;border-radius:19px;background:var(--vlak);color:var(--inkt);box-shadow:var(--schaduw);overflow:hidden}
+.ganaar[open]{display:flex;flex-direction:column}.ganaar::backdrop{background:#14102666}
+.ganaar form{flex:none;display:flex;align-items:center;height:56px;padding:0 5px 0 18px;border-bottom:1px solid var(--lijn)}.ganaar input{flex:1;min-width:0;height:100%;border:0;outline:0;background:none;color:inherit;font:inherit;font-size:18px}.ganaar input::placeholder{color:var(--zacht);opacity:1}
+.ganaar form button{width:46px;height:46px;display:grid;place-items:center}.ganaar form svg{width:21px}
+.ganaar ul{overflow:auto;padding:6px;list-style:none;overscroll-behavior:contain}.ganaar li{display:flex;align-items:center;gap:12px;min-height:52px;padding:6px 10px;border-radius:13px;cursor:pointer}.ganaar li[aria-selected=true]{background:var(--vlak2)}
+.ganaar :is(li img,li i){width:36px;height:27px;flex:none;border-radius:5px;box-shadow:0 0 0 1px #0002;background:var(--vlak2)}.ganaar li b{display:block;font-weight:600;line-height:1.2}.ganaar li small{color:var(--zacht);font-size:14px}.ganaar .leeg{color:var(--zacht);cursor:default}
 [data-vliegt] #kaart,[data-vliegt] :is(#balk,#knoppen,.pil,#installatie,#tijden){visibility:hidden!important}

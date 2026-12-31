@@ -4,6 +4,8 @@ import { nf } from '../data';
 import { rustig, wek } from '../veer';
 import { Aarde, R, REK, eenheid, graden, kruis, punt, richting, som, type V3 } from './aarde';
 
+import { Zoekvenster, laadSteden, type Doel } from './zoek';
+
 export interface Thuis { /** wat er op een plek ligt */ waar(lon: number, lat: number): string; nederland(lon: number, lat: number): boolean; sluit(): void; stuk(): void }
 const klem = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v)), /** km boven de grond of het dak, zoals getekend; op de meter staat tweederde daarvan */ LAAGST = 0.12, HOOGST = 300, STRAAL = 58;
 const STREEK = ['N', 'NO', 'O', 'ZO', 'Z', 'ZW', 'W', 'NW'], TOETS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1], KeyA: [-1, 0], KeyD: [1, 0], KeyW: [0, 1], KeyS: [0, -1] };
@@ -11,17 +13,19 @@ const STREEK = ['N', 'NO', 'O', 'ZO', 'Z', 'ZW', 'W', 'NW'], TOETS: Record<strin
 export class Vlucht {
   aarde: Aarde; /** richting vanuit het middelpunt van de aarde, vliegrichting langs de grond */ private p: V3; private f: V3;
   hoogte = 9; rol = 0; neus = 0; gas = 0.45; snelheid = 0; private vrij = 8; private tijd = 0; private loopt = true; private dpr = Math.min(devicePixelRatio || 1, 2); private traag = 0; private hudKlok = 0; private begonnen = false;
+  private zoek: Zoekvenster; /** Onderweg naar een andere plek: wolken voor het beeld tot de grond er is. */ private sprong: { t: number; vrij: number } | null = null;
   private stick: { id: number; x: number; y: number } | null = null; private in: [number, number] = [0, 0]; private toetsen = new Set<string>(); private kijker: ResizeObserver; private los = new AbortController();
   private $ = <T extends HTMLElement = HTMLElement>(s: string) => this.el.querySelector<T>(s)!;
 
   constructor(private el: HTMLElement, private thuis: Thuis, lon: number, lat: number, koers: number) {
-    el.innerHTML = `<canvas aria-hidden="true"></canvas><div class="stuur"></div><div class="stick" hidden><i></i></div>
-<header><div class="meters"><p class="waar" role="status"></p><dl><div><dt>Snelheid</dt><dd data-m="v"></dd></div><div><dt>Hoogte</dt><dd data-m="h"></dd></div><div><dt>Koers</dt><dd data-m="k"></dd></div></dl></div>
+    el.innerHTML = `<canvas aria-hidden="true"></canvas><div class="wolk" aria-hidden="true"></div><div class="stuur"></div><div class="stick" hidden><i></i></div>
+<header><div class="meters"><p><span class="waar" role="status"></span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg></p><dl><div><dt>Snelheid</dt><dd data-m="v"></dd></div><div><dt>Hoogte</dt><dd data-m="h"></dd></div><div><dt>Koers</dt><dd data-m="k"></dd></div></dl><button type="button" class="ga" aria-label="Vlieg naar een andere stad of een ander land"></button></div>
 <button type="button" class="rond" aria-label="Stoppen met vliegen"><svg viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></svg></button></header>
 <div class="gas" role="slider" tabindex="0" aria-label="Gas" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100"><i></i><b>Gas</b></div>
-<p class="uitleg">${matchMedia('(pointer:coarse)').matches ? 'Zet je duim op het scherm en stuur. Omhoog is stijgen.' : 'Stuur met de pijltjes of door te slepen. Gas: E en Q. Stoppen: Esc.'}</p>
+<p class="uitleg">${matchMedia('(pointer:coarse)').matches ? 'Zet je duim op het scherm en stuur. Omhoog is stijgen. Tik linksboven om ergens anders heen te gaan.' : 'Stuur met de pijltjes of door te slepen. Gas: E en Q. Ergens anders heen: /. Stoppen: Esc.'}</p>
 <p class="bericht" role="status" hidden></p>
 <small class="bron"><a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> van EOX IT Services GmbH (bevat bewerkte Copernicus Sentinel-gegevens 2016 en 2017), <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> · <span class="pdok" hidden>Luchtfoto: <a href="https://www.beeldmateriaal.nl" target="_blank" rel="noopener">Beeldmateriaal Nederland</a>, CC BY 4.0 · </span>Gebouwen: <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a> © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · Hoogte: Mapzen en anderen</small>`;
+    this.zoek = new Zoekvenster(el, (l, b) => thuis.waar(l, b), (d) => this.naar(d), () => this.toetsen.clear()); laadSteden().catch(() => {});
     el.hidden = false; const doek = this.$<HTMLCanvasElement>('canvas'); this.aarde = new Aarde(doek, (l, b) => thuis.nederland(l, b));
     this.p = richting(lon, klem(lat, -84, 84)); const oost = eenheid(kruis([0, 0, 1], this.p)), noord = kruis(this.p, oost); this.f = som(noord, Math.cos(koers), oost, Math.sin(koers));
     doek.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (this.loopt) this.thuis.stuk(); });
@@ -32,6 +36,7 @@ export class Vlucht {
   /* ------------------------------------------------ bediening */
   private bediening() {
     const s = { signal: this.los.signal }, vlak = this.$('.stuur'), knop = this.$('.stick'), pit = knop.firstElementChild as HTMLElement, gas = this.$('.gas');
+    this.$('.ga').addEventListener('click', () => { this.uitlegWeg(); this.zoek.toon(); }, s);
     this.$('header .rond').addEventListener('click', () => this.thuis.sluit(), s);
     const greep = (e: PointerEvent) => {
       const q = this.stick!; let dx = e.clientX - q.x, dy = e.clientY - q.y; const l = Math.hypot(dx, dy), m = l > STRAAL ? STRAAL / l : 1;
@@ -50,7 +55,7 @@ export class Vlucht {
     for (const t of ['touchstart', 'touchmove'] as const) for (const q of [vlak, gas]) q.addEventListener(t, (e) => e.preventDefault(), { passive: false, signal: this.los.signal });
     this.el.addEventListener('contextmenu', (e) => e.preventDefault(), s);
     addEventListener('keydown', (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return; if (e.key === 'Escape') { this.thuis.sluit(); return; }
+      if (e.ctrlKey || e.metaKey || e.altKey || this.zoek.open) return; if (e.key === '/') { e.preventDefault(); this.zoek.toon(); return; } if (e.key === 'Escape') { this.thuis.sluit(); return; }
       if (TOETS[e.code]) { e.preventDefault(); this.uitlegWeg(); } if (TOETS[e.code] || 'KeyE KeyQ'.includes(e.code)) this.toetsen.add(e.code);
     }, s);
     addEventListener('keyup', (e) => this.toetsen.delete(e.code), s); addEventListener('blur', () => this.toetsen.clear(), s);
@@ -58,6 +63,18 @@ export class Vlucht {
   }
   private uitlegWeg() { if (this.begonnen) return; this.begonnen = true; this.$('.uitleg').classList.add('weg'); }
   zetGas(g: number) { this.gas = klem(g, 0, 1); const e = this.$('.gas'); e.style.setProperty('--gas', String(this.gas)); e.setAttribute('aria-valuenow', String(Math.round(this.gas * 100))); }
+
+  /* ------------------------------------------------ naar een andere plek */
+  /** Springt naar een stad of land en komt er iets ten zuiden van aan, met de plek voor je. */
+  naar(d: Doel) {
+    const vrij = d.maat ? klem(d.maat * 0.22, 5, 180) : 1, terug = vrij * (d.maat ? 1.1 : 2.6), q = richting(d.lon, klem(d.lat, -84, 84)), oost = eenheid(kruis([0, 0, 1], q)), noord = kruis(q, oost), a = terug / R;
+    this.p = eenheid(som(q, Math.cos(a), noord, -Math.sin(a))); this.f = eenheid(som(noord, 1, this.p, -punt(noord, this.p))); this.rol = this.neus = this.snelheid = 0; this.in = [0, 0]; this.vrij = vrij; this.hoogte = vrij + this.aarde.grond(...graden(this.p)); this.zetGas(Math.min(this.gas, 0.15)); (document.activeElement as HTMLElement | null)?.blur();
+    this.sprong = { t: 0, vrij }; const w = this.$('.wolk'); w.textContent = `Naar ${d.naam}`; w.classList.add('dicht'); this.meters();
+  }
+  private springt(dt: number) {
+    const s = this.sprong!, m = this.aarde.meting; s.t += dt;
+    const [l, b] = graden(this.p); this.hoogte = s.vrij + this.aarde.grond(l, b); this.vrij = s.vrij; if (s.t > 0.7 && (s.t > 6 || (this.aarde.kentGrond(l, b) && m.scherp > m.bladen * 0.45))) { this.$('.wolk').classList.remove('dicht'); this.sprong = null; }
+  }
 
   /* ------------------------------------------------ vliegen */
   get plek(): [number, number] { return graden(this.p); }
@@ -82,7 +99,7 @@ export class Vlucht {
     if (boven < LAAGST) this.hoogte += (LAAGST - boven) * w(3.2); this.hoogte = Math.max(this.hoogte, this.aarde.grond(...graden(this.p)) + 0.05);
   }
   private frame = (dt: number): boolean => {
-    if (!this.loopt || document.hidden) return false; this.tijd += dt; this.vlieg(dt);
+    if (!this.loopt || document.hidden) return false; this.tijd += dt; if (this.sprong) this.springt(dt); else if (!this.zoek.open) this.vlieg(dt);
     const { W, H } = this.aarde, F = H / 2 / Math.tan((W < H ? 33 : 25) * Math.PI / 180), dip = Math.acos(R / (R + Math.max(0, this.hoogte)));
     const k = this.neus * 0.75 - 0.17 - dip * 0.8, rol = this.rol * (rustig() ? 0.15 : 0.5), kijk = som(this.f, Math.cos(k), this.p, Math.sin(k)), top = som(this.p, Math.cos(k), this.f, -Math.sin(k)), zij = kruis(this.f, this.p);
     const r = som(zij, Math.cos(rol), top, -Math.sin(rol)), op = som(top, Math.cos(rol), zij, Math.sin(rol)), a = R + this.hoogte;
@@ -103,5 +120,5 @@ export class Vlucht {
     zet(this.$('[data-m=v]'), `${nf(rond(this.snelheid * 3600))} km/u`); zet(this.$('[data-m=h]'), m < 995 ? `${nf(Math.round(m / 10) * 10)} m` : m < 9950 ? `${nf(Math.round(m / 50) * 50)} m` : `${nf(m / 1000)} km`); zet(this.$('[data-m=k]'), `${STREEK[Math.round(k / 45) % 8]} ${k}°`); zet(this.$('.waar'), this.thuis.waar(...this.plek));
     this.$('.pdok').hidden = !this.aarde.fotoInBeeld; const b = this.$('.bericht'), mis = this.aarde.missers > 8 || !navigator.onLine; if (b.hidden === mis) { b.hidden = !mis; b.textContent = mis ? 'De satellietbeelden komen niet binnen. Controleer je internet.' : ''; }
   }
-  stop() { this.loopt = false; this.los.abort(); this.kijker.disconnect(); this.aarde.sluit(); this.el.hidden = true; this.el.innerHTML = ''; }
+  stop() { this.loopt = false; this.los.abort(); this.kijker.disconnect(); this.zoek.sluit(); this.aarde.sluit(); this.el.hidden = true; this.el.innerHTML = ''; }
 }

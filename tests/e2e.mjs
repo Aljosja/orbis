@@ -101,10 +101,26 @@ const groepen = {
     // net buiten het bereik van de luchtfoto zijn tegels leeg: dan het satellietbeeld
     n.fotoLeeg = true; await naar(6.1, 52.2, 3.6); await stad(); assert.ok(n.foto > 0); assert.equal(await p.evaluate(() => [...wereldkaart.vlucht.aarde.bronnen.values()].some((b) => b.foto && b.stand === 'klaar')), false);
     // Amsterdam: luchtfoto met bronvermelding
-    n.fotoLeeg = false; await naar(4.9, 52.37, 3.4); await stad(); await p.waitForFunction(() => !document.querySelector('.pdok').hidden); await beeld(p, 'vliegen-stad'); assert.ok(await p.evaluate(() => Math.max(...[...wereldkaart.vlucht.aarde.bronnen.values()].filter((b) => b.tex).map((b) => b.z)) > 15), 'scherper dan de satelliet');
+    n.fotoLeeg = false; await naar(4.9, 52.37, 3.4); await stad(); await p.waitForFunction(() => !document.querySelector('.pdok').hidden); await beeld(p, 'vliegen-stad'); await p.waitForFunction(() => [...wereldkaart.vlucht.aarde.bronnen.values()].some((b) => b.foto && b.tex && b.z > 15), null, { timeout: 15000 }); /* scherper dan de satelliet */
     // midden op een blok: het vliegtuigje wipt erbovenop, ook als je blijft duiken
     await p.keyboard.down('ArrowDown'); await p.evaluate(() => { const v = wereldkaart.vlucht; v.zetGas(1); }); let op = 0; for (let i = 0; i < 40; i++) { await p.waitForTimeout(150); const d = await dak(), v = await vlucht(p); if (d > v.grond + 0.05 && i > 8) { op++; assert.ok(v.hoogte > d, `boven het dak (${v.hoogte} > ${d})`); } } await p.keyboard.up('ArrowDown'); assert.ok(op > 0, 'vloog over een dak');
     assert.ok((await vlucht(p)).hoogte - 3 < 1, 'echt laag'); assert.deepEqual(p.fouten, []);
+  },
+  async vliegsprong() {
+    const p = await open(MOBIEL); await nepTegels(p); await p.waitForFunction(() => wereldkaart.kaart.laad(1).then(() => true)); await stijgOp(p);
+    const eerste = () => p.locator('.ganaar li').first().innerText(), typ = async (t) => { await p.fill('.ganaar input', t); return eerste(); }, aan = (n) => p.waitForFunction((n) => !wereldkaart.vlucht.sprong && document.querySelector('.waar').textContent.startsWith(n), n, { timeout: 15000 });
+    // tik linksboven: venster met ideeën, en het vliegtuigje staat stil zolang je zoekt
+    await p.tap('.ga'); await p.waitForFunction(() => document.querySelectorAll('.ganaar li img').length === 8); const a = await vlucht(p); await p.waitForTimeout(400); assert.deepEqual((await vlucht(p)).plek, a.plek, 'staat stil'); await beeld(p, 'vliegen-ideeen');
+    // zoeken: Nederlandse, Engelse en onofficiële namen, land boven kleine stad
+    for (const [vraag, uit] of [['parijs', 'Parijs'], ['Paris', 'Parijs'], ['den bosch', "'s-Hertogenbosch"], ['peking', 'Peking'], ['zwol', 'Zwolle'], ['new y', 'New York'], ['peru', 'Peru'], ['japan', 'Japan'], ['praag', 'Praag'], ['texas', 'Texas'], ['kiev', 'Kyiv'], ['sao paulo', 'São Paulo']]) assert.ok((await typ(vraag)).startsWith(uit), `${vraag} → ${await eerste()}`);
+    assert.ok((await typ('zwolle')).includes('Overijssel'), 'provincie erbij'); assert.ok((await typ('qqqq')).startsWith('Niet gevonden')); await typ('zwo'); await beeld(p, 'vliegen-zoeken');
+    // Enter gaat naar de eerste treffer, met de stad voor je
+    await typ('zwolle'); await p.keyboard.press('Enter'); await aan('Nederland'); let v = await vlucht(p); assert.ok(Math.abs(v.plek[0] - 6.09) < 0.05 && v.plek[1] < 52.51 && v.plek[1] > 52.4, `ten zuiden van Zwolle (${v.plek})`); assert.ok(Math.abs(v.koers) < 0.02 && v.hoogte - v.grond > 0.7 && v.hoogte - v.grond < 1.5); assert.equal(await p.locator('.ganaar').isVisible(), false); assert.ok(await p.evaluate(() => document.activeElement === document.body), 'geen focusrand');
+    // een land: hoger, met overzicht; aantikken werkt ook
+    await p.tap('.ga'); await typ('peru'); await p.tap('.ganaar li'); await aan('Peru'); v = await vlucht(p); assert.ok(v.hoogte > 100, `hoog boven Peru (${v.hoogte})`);
+    // sluiten laat de vlucht doorgaan, ook met Escape, en letters sturen niet
+    await p.tap('.ga'); await p.locator('.ganaar input').press('w'); await p.keyboard.press('Escape'); assert.ok(await vlucht(p), 'vliegt nog'); assert.equal(await p.locator('.ganaar').isVisible(), false); const b = await vlucht(p); await p.waitForTimeout(500); assert.notDeepEqual((await vlucht(p)).plek, b.plek);
+    await p.keyboard.press('/'); assert.ok(await p.locator('.ganaar input').evaluate((e) => e === document.activeElement)); assert.equal(await p.inputValue('.ganaar input'), ''); await p.tap('.ganaar form button'); await p.keyboard.press('Escape'); await p.waitForFunction(() => !wereldkaart.vlucht); assert.deepEqual(p.fouten, []);
   },
   async vliegtoetsen() {
     const p = await open({ ...BREED, colorScheme: 'dark' }); await nepTegels(p); await kijk(p, 20, 0, 4); await p.click('#vlieg'); await p.waitForFunction(() => wereldkaart.vlucht?.aarde.meting.scherp > 5);
