@@ -1,6 +1,6 @@
 import './stijl.css';
 import * as inst from './ui/installeren';
-import { laadLanden, laadVlaggen, landen, opIso, tegels, type Tegel } from './data';
+import { laadLanden, laadVlaggen, landen, opIso, ouder, tegels, type Tegel } from './data';
 import { Kaart } from './kaart/kaart';
 import { Paneel } from './ui/paneel';
 import { zoeken } from './ui/zoek';
@@ -8,6 +8,8 @@ import { overInhoud } from './ui/over';
 import { Oefenen } from './ui/oefenen';
 import { ontdekt } from './leren';
 import { Dagen } from './ui/dagen';
+import { naarKaart, vanKaart } from './projectie';
+import type { Vlucht } from './vlieg/vlucht';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const lees = (k: string) => { try { return localStorage.getItem('wereldkaart.' + k); } catch { return null; } };
@@ -44,7 +46,7 @@ function kies(iso: string | null, vlieg = true) {
  * Elk gekozen land krijgt een stap in de geschiedenis. Sluiten vervangt die stap door de kaart; staat daar al een
  * kaartstap voor ('dubbel'), dan gebruikt het volgende land hem opnieuw, zodat de terugknop nooit niets doet.
  */
-interface Stap { viaKaart?: boolean; dubbel?: boolean; oefenen?: boolean }
+interface Stap { viaKaart?: boolean; dubbel?: boolean; oefenen?: boolean; vliegen?: boolean }
 const kaal = () => location.pathname + location.search;
 function ga(iso: string | null) {
   if (iso === huidig) { kies(iso); return; }
@@ -55,7 +57,7 @@ function ga(iso: string | null) {
   kies(iso);
 }
 const uitHash = () => { const h = decodeURIComponent(location.hash.slice(1)).toUpperCase(); return opIso.has(h) ? h : null; };
-addEventListener('popstate', () => { if (oefenen?.bezig && !(history.state as Stap | null)?.oefenen) klaar(); const i = uitHash(); if (i !== huidig) { kies(i); if (!i) kaart?.wereld(); } });
+addEventListener('popstate', () => { if (vlucht && !(history.state as Stap | null)?.vliegen) geland(); if (oefenen?.bezig && !(history.state as Stap | null)?.oefenen) klaar(); const i = uitHash(); if (i !== huidig) { kies(i); if (!i) kaart?.wereld(); } });
 paneel.opSluit = () => ga(null); paneel.opLand = (iso) => ga(iso);
 paneel.vorm = async (iso) => { if (!kaart) return ''; await kaart.laad(1).catch(() => {}); return kaart.omtrek(opIso.get(iso)!); };
 paneel.opPlek = (z) => { knoppen.style.transform = `translate3d(0,${-Math.min(z, innerHeight - 260)}px,0)`; };
@@ -85,6 +87,24 @@ const einde = () => { if ((history.state as Stap | null)?.oefenen) history.back(
 function klaar() { oefenen!.stop(); wortel.removeAttribute('data-oefent'); vrij(); kaart?.wereld(); installatie(); }
 $('#oefen').addEventListener('click', () => oefenen?.kiezen());
 wereldPil.addEventListener('click', () => toonOntdekt(false));
+
+/* ---------------------------------------------------------------- vliegen: laadt pas als je opstijgt */
+let vlucht: Vlucht | null = null, stijgtOp = false;
+const daal = () => { if ((history.state as Stap | null)?.vliegen) history.back(); else geland(); };
+async function stijgOp() {
+  if (vlucht || stijgtOp || !kaart) return; if (!navigator.onLine) { toast('Vliegen gebruikt satellietbeelden en heeft internet nodig.'); return; }
+  stijgtOp = true; const k = kaart, c = k.cam; let [lon, lat] = vanKaart(...c.grond(c.W / 2 + c.ox.x, c.H / 2 + c.oy.x)), koers = -c.b.x;
+  // op de wereldkaart is er geen plek om te beginnen: dan de Alpen, met de Mont Blanc voor je
+  if (!huidig && c.z.x < 1.9) { lon = 7.6; lat = 45.75; koers = -1.45; }
+  try {
+    const { Vlucht } = await import('./vlieg/vlucht'); if (huidig) ga(null); toonOntdekt(false); await toonDagen(false); $('#toast').hidden = true;
+    vlucht = new Vlucht($('#vlucht'), { sluit: daal, stuk: () => { daal(); toast('Het vliegen stopte, omdat de browser te weinig geheugen had.'); }, waar: (l, b) => { const t = k.tegelBij(...naarKaart(l, b)); return t < 0 ? 'Boven zee' : ouder[t] < 0 ? tegels[t].n : `${tegels[ouder[t]].n}, ${tegels[t].n}`; } }, lon, lat, koers);
+    k.pauze = true; k.laad(1).catch(() => {}); wortel.setAttribute('data-vliegt', ''); history.pushState({ vliegen: true } satisfies Stap, '', kaal());
+  } catch (e) { console.error(e); $('#vlucht').hidden = true; toast('Vliegen lukt niet op dit apparaat of zonder internet.'); } finally { stijgtOp = false; }
+}
+/** Terug op de kaart, op de plek waar je was. */
+function geland() { const v = vlucht!, k = kaart!; vlucht = null; const [x, y] = naarKaart(...v.plek); v.stop(); wortel.removeAttribute('data-vliegt'); k.pauze = false; vrij(true); k.cam.vlieg(x, y, 3.2, 0, 0.6); k.wek(); $('#vlieg').focus({ preventScroll: true }); }
+$('#vlieg').addEventListener('click', () => stijgOp());
 
 /* ---------------------------------------------------------------- installeren: op het startscherm en in Over */
 const kaartje = $('#installatie');
@@ -119,7 +139,7 @@ async function start() {
   try {
     kaart = new Kaart($<HTMLCanvasElement>('#kaart'));
   } catch (e) { console.error(e); toast('Deze browser kan de kaart niet tekenen. Zoeken werkt wel.'); }
-  if ((history.state as Stap | null)?.oefenen) history.replaceState(null, '', kaal());
+  if ((history.state as Stap | null)?.oefenen || (history.state as Stap | null)?.vliegen) history.replaceState(null, '', kaal());
   const iso = uitHash();
   if (location.hash && !iso) history.replaceState(null, '', kaal());
   oefenen = new Oefenen({
@@ -134,7 +154,7 @@ async function start() {
     k.opening(); k.maakLabels();
   }
   if (iso) kies(iso); else kaart?.begin();
-  (window as unknown as { wereldkaart: unknown }).wereldkaart = { kaart, dagen, paneel, landen, tegels, oefenen };
+  (window as unknown as { wereldkaart: unknown }).wereldkaart = { kaart, dagen, paneel, landen, tegels, oefenen, get vlucht() { return vlucht; } };
   document.documentElement.dataset.klaar = '1';
   // de rest pas als de kaart staat
   const later = window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 400));

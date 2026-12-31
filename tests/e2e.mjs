@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import assert from 'node:assert/strict';
 import { dien } from './server.mjs';
 const require = createRequire(import.meta.url);
@@ -40,7 +41,54 @@ const st = (p, i) => p.evaluate((i) => { const d = wereldkaart.dagen, l = wereld
 const NU = '2026-12-31T20:58:52Z', NL = { ...MOBIEL, timezoneId: 'Europe/Amsterdam' };
 const tijd = async (p, i) => { await p.evaluate((i) => { location.hash = '#' + i; }, i); await p.waitForTimeout(300); await rust(p); return (await p.locator('.laag:not(.oud) .tijd').innerText()).replace(/\s+/g, ' '); };
 
+/** Nagemaakte tegels: effen beeld en een hoogvlakte van 2000 m, zodat de vliegtest zonder internet werkt. */
+const png = (rgb) => {
+  const crc = (b) => { let c = ~0; for (const q of b) { c ^= q; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; } return ~c >>> 0; };
+  const stuk = (t, d) => { const k = Buffer.concat([Buffer.from(t), d]), u = Buffer.alloc(k.length + 8); u.writeUInt32BE(d.length, 0); k.copy(u, 4); u.writeUInt32BE(crc(k), k.length + 4); return u; };
+  const kop = Buffer.alloc(13); kop.writeUInt32BE(256, 0); kop.writeUInt32BE(256, 4); kop[8] = 8; kop[9] = 2; const rij = Buffer.concat([Buffer.from([0]), Buffer.alloc(768, Buffer.from(rgb))]);
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), stuk('IHDR', kop), stuk('IDAT', zlib.deflateSync(Buffer.concat(Array(256).fill(rij)))), stuk('IEND', Buffer.alloc(0))]);
+};
+const nepTegels = async (p) => { const n = { beeld: 0, hoogte: 0 }, geef = (soort, b) => (r) => { n[soort]++; return r.fulfill({ contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: b }); }; await p.route('https://tiles.maps.eox.at/**', geef('beeld', png([60, 90, 50]))); await p.route('https://s3.amazonaws.com/elevation-tiles-prod/**', geef('hoogte', png([135, 208, 0]))); return n; };
+const vlucht = (p) => p.evaluate(() => { const v = wereldkaart.vlucht; return v && { plek: v.plek, koers: v.koers, hoogte: v.hoogte, gas: v.gas, rol: v.rol, neus: v.neus, snelheid: v.snelheid, grond: v.aarde.grond(...v.plek), meting: v.aarde.meting }; });
+const stijgOp = async (p) => { await p.tap('#vlieg'); await p.waitForFunction(() => wereldkaart.vlucht?.aarde.meting.scherp > 5 && wereldkaart.vlucht.aarde.grond(...wereldkaart.vlucht.plek) > 2.9, null, { timeout: 30000 }); };
+
 const groepen = {
+  async vliegen() {
+    const p = await open(MOBIEL), n = await nepTegels(p);
+    // projectie: heen en terug, en de juiste tegel onder een plek
+    const pr = await p.evaluate(() => { const k = wereldkaart.kaart, l = wereldkaart.landen, r = {}; for (const i of ['NL', 'PE', 'JP', 'AU', 'ZA', 'US']) { const t = l.findIndex((t) => t.i === i), q = l[t].q[0]; k.cam.x.zet(q[0]); k.cam.y.zet(q[1]); k.cam.z.zet(3); k.cam.wijze = 'stil'; k.cam.reken(); const g = k.tegelBij(...q); r[i] = [g, t, wereldkaart.tegels[g]?.l ?? wereldkaart.tegels[g]?.i]; } return r; });
+    for (const [i, [, , land]] of Object.entries(pr)) assert.equal(land, i, `tegel bij ${i}`);
+    // vanaf de wereldkaart begin je in de Alpen
+    await p.evaluate(() => wereldkaart.kaart.wereld(true)); await stijgOp(p); let v = await vlucht(p); assert.ok(Math.abs(v.plek[0] - 7.6) < 1.5 && Math.abs(v.plek[1] - 45.75) < 1, `begin bij de Mont Blanc (${v.plek})`);
+    assert.ok(await p.locator('#balk').isHidden() && await p.locator('#kaart').isHidden(), 'kaart weg tijdens het vliegen'); assert.ok(n.beeld > 5 && n.hoogte > 0); assert.ok((await p.locator('#vlucht .bron').innerText()).includes('EOxCloudless'));
+    // duim naar rechts: bocht naar rechts, daarna vanzelf weer recht
+    const druk = (type, pt) => p.cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pt.map(([x, y, id]) => ({ x, y, id })) }); p.cdp = await p.context().newCDPSession(p);
+    let a = await vlucht(p); await druk('touchStart', [[110, 600, 1]]); await druk('touchMove', [[165, 600, 1]]); await p.waitForTimeout(1200); await beeld(p, 'vliegen-bocht'); v = await vlucht(p); const dr = Math.atan2(Math.sin(v.koers - a.koers), Math.cos(v.koers - a.koers)); assert.ok(v.rol > 0.5 && dr > 0.1, `bocht naar rechts (${v.rol}, ${dr})`); assert.ok(await p.locator('.stick').evaluate((e) => !e.hidden));
+    // tweede duim op het gas, terwijl de eerste blijft sturen
+    const g = await p.locator('.gas').boundingBox(); await druk('touchStart', [[165, 600, 1], [g.x + 30, g.y + g.height / 2, 2]]); await druk('touchMove', [[165, 600, 1], [g.x + 30, g.y + 5, 2]]); await p.waitForTimeout(300); v = await vlucht(p); assert.equal(v.gas, 1, 'vol gas'); assert.ok(v.rol > 0.5, 'blijft draaien'); await druk('touchEnd', []); await p.waitForTimeout(2500); v = await vlucht(p); assert.ok(Math.abs(v.rol) < 0.05 && Math.abs(v.neus) < 0.05, `trekt recht (${v.rol})`); assert.ok(v.snelheid > a.snelheid * 1.5, 'gas geeft snelheid'); assert.ok(await p.locator('.stick').isHidden());
+    // omhoog is stijgen
+    a = await vlucht(p); await druk('touchStart', [[110, 600, 1]]); await druk('touchMove', [[110, 545, 1]]); await p.waitForTimeout(1200); v = await vlucht(p); assert.ok(v.hoogte > a.hoogte + 0.5, `stijgt (${a.hoogte} → ${v.hoogte})`);
+    // en duiken eindigt nooit in de grond
+    await druk('touchMove', [[110, 690, 1]]); let laagst = 99; for (let i = 0; i < 40; i++) { await p.waitForTimeout(200); v = await vlucht(p); laagst = Math.min(laagst, v.hoogte - v.grond); } assert.ok(laagst > 0.34 && laagst < 3.5, `blijft net boven de grond (${laagst})`); await druk('touchEnd', []);
+    // het gas is ook met het toetsenbord te bedienen
+    await p.focus('.gas'); const g0 = (await vlucht(p)).gas; await p.keyboard.press('ArrowDown'); assert.ok((await vlucht(p)).gas < g0);
+    // over de pool en de datumgrens heen
+    await p.evaluate(() => { const v = wereldkaart.vlucht; v.p = [0.01, 0, Math.sqrt(1 - 1e-4)]; v.f = [-1, 0, 0.01]; v.hoogte = v.vrij = 250; v.zetGas(1); }); await p.waitForTimeout(2500); v = await vlucht(p); assert.ok([...v.plek, v.koers, v.hoogte].every(Number.isFinite) && Math.abs(Math.abs(v.plek[0]) - 180) < 3, `over de noordpool (${v.plek})`);
+    // terug: de kaart staat op de plek waar je was
+    const w = await p.evaluate(() => { const v = wereldkaart.vlucht, t = Math.PI / 180, c = Math.cos(-10 * t); v.p = [c * Math.cos(-75 * t), c * Math.sin(-75 * t), Math.sin(-10 * t)]; v.f = [-Math.sin(-75 * t), Math.cos(-75 * t), 0]; v.zetGas(0); v.hoogte = v.vrij = 9; return 1; }); assert.ok(w); await p.waitForFunction(() => document.querySelector('.waar').textContent.startsWith('Peru'));
+    await p.goBack(); assert.ok(await p.locator('#vlucht').isHidden()); await rust(p); assert.ok(await p.locator('#balk').isVisible()); const c = await p.evaluate(() => { const k = wereldkaart.kaart, t = k.tegelBij(k.cam.x.x, k.cam.y.x); return wereldkaart.tegels[t].l ?? wereldkaart.tegels[t].i; }); assert.equal(c, 'PE');
+    // nog een keer, vanaf een gekozen land, en met het kruisje eruit
+    await p.evaluate(() => { location.hash = '#AU'; }); await p.waitForTimeout(300); await rust(p); await p.evaluate(() => document.querySelector('#vlieg').click()); await p.waitForFunction(() => wereldkaart.vlucht && document.querySelector('.waar')?.textContent.startsWith('Australië')); await p.tap('#vlucht header .rond'); await p.waitForFunction(() => !wereldkaart.vlucht); assert.ok(await p.locator('#balk').isVisible());
+    // herladen tijdens het vliegen komt netjes op de kaart uit
+    await stijgOp(p).catch(() => {}); await p.reload(); await p.waitForSelector('html[data-klaar]'); assert.ok(await p.locator('#vlucht').isHidden()); assert.equal(await p.evaluate(() => history.state?.vliegen), undefined);
+    // zonder internet: een melding in plaats van een lege wereld
+    await p.context().setOffline(true); await p.tap('#vlieg'); assert.ok((await p.locator('#toast').innerText()).includes('internet')); await p.context().setOffline(false); assert.deepEqual(p.fouten, []);
+  },
+  async vliegtoetsen() {
+    const p = await open({ ...BREED, colorScheme: 'dark' }); await nepTegels(p); await kijk(p, 20, 0, 4); await p.click('#vlieg'); await p.waitForFunction(() => wereldkaart.vlucht?.aarde.meting.scherp > 5);
+    const a = await vlucht(p); await p.keyboard.down('ArrowLeft'); await p.keyboard.down('KeyE'); await p.waitForTimeout(1000); const v = await vlucht(p); await p.keyboard.up('ArrowLeft'); await p.keyboard.up('KeyE'); assert.ok(v.rol < -0.4, `linksom (${v.rol})`); assert.ok(v.gas > a.gas); await beeld(p, 'vliegen-breed');
+    await p.keyboard.press('Escape'); await p.waitForFunction(() => !wereldkaart.vlucht); assert.ok(await p.locator('#balk').isVisible()); assert.deepEqual(p.fouten, []);
+  },
   async gebaren() {
     const p = await open(MOBIEL); await beeld(p, 'mobiel-start');
     await kijk(p, 15, 45, 3);

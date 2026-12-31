@@ -32,3 +32,11 @@ Een PWA met een tastbare 2,5D-wereldkaart: elk land is een tegel op een bord. Ne
 - Deelgebieden zijn extra tegels in dezelfde topologie en buffers. Een land is dicht (één tegel) of open (zijn stukken), nooit allebei.
 - Een tik kiest het land; is dat al gekozen of vult het het scherm, dan kiest een tik het stuk.
 - Oefenen gebruikt dezelfde kaart met verborgen namen. De voortgang zit in `localStorage` en stuurt het glazuur per tegel.
+
+## Uitbreiding: vliegen
+
+- Los van de kaart: een eigen WebGL-scherm met een echte bol, want satelliettegels passen niet op de vlakke Equal Earth-kaart. De kaart staat ondertussen stil.
+- Beelden: EOxCloudless 2016. De laag van 2017 dekt alleen Europa en omgeving; vanaf 2018 geldt een niet-commerciële licentie. Esri vraagt een account en Google rekent per gebruik.
+- Ontspannen, geen simulator: snelheid groeit mee met de hoogte, loslaten trekt het toestel recht, neerstorten kan niet.
+- Een tegel die nog laadt, toont een stuk van een grovere tegel. Zo is er nooit een gat.
+- Niet gebouwd, op verzoek: opdrachten, sturen door te kantelen, geluid.

@@ -35,6 +35,7 @@ export class Kaart {
   private dpr = 1; private kwaliteit = 1; private tijd = 0; private golf = new Veer(1, 2); private vuil = true; private schaduwVuil = true; private laatst = performance.now(); private overslaan = false;
   private bed: ReturnType<typeof gebaren>; private vrij = { l: 0, r: 0, o: 0, b: 0 }; private zweefPlek: [number, number] | null = null;
   private uit = new Float32Array(12); private weg = false;
+  /** Tijdens het vliegen staat de kaart stil. */ pauze = false;
   /** Metingen voor de prestatietest. */
   meting = { frames: 0, cpu: 0, tekenopdrachten: 0, driehoeken: 0, tijden: [] as number[] };
 
@@ -268,6 +269,10 @@ export class Kaart {
     }
     return false;
   }
+  /** Tegel op een kaartpunt, met de deelgebieden erbij; -1 is zee. */
+  tegelBij(x: number, y: number): number {
+    const l = landen.findIndex((_, i) => this.inLand(i, x, y)); return l < 0 ? l : delenVan.get(l)?.find((d) => this.inLand(d, x, y)) ?? l;
+  }
   private landOp(X: number, Y: number): number {
     const H = this.H, k = this.gekozen, uit = (t: number) => { const o = ouder[t]; return o < 0 || this.los(o) ? t : o; };
     if (k >= 0) for (const t of this.open.has(k) ? delenVan.get(k)! : [k]) { const g = this.cam.grond(X, Y, H + this.lift[t].x); if (this.inLand(t, g[0], g[1])) return uit(t); }
@@ -286,7 +291,7 @@ export class Kaart {
   /* ------------------------------------------------ lus */
   wek() { this.laatst = performance.now(); wek(this.frame); }
   private frame = (dt: number, nu: number): boolean => {
-    if (this.weg || document.hidden) return false;
+    if (this.weg || this.pauze || document.hidden) return false;
     const t0 = performance.now(), { cam } = this; this.bed.verwerk();
     const beweegt = cam.stap(dt); let tegelsBewegen = false; if (beweegt || this.vuil) this.deel();
     if (this.stoten.length) { this.stoten = this.stoten.filter((s) => { if (s.t > nu) return true; const v = this.lift[s.land]; if (Number.isNaN(s.v)) { v.doel = s.land === this.gekozen ? this.hef(s.land) : 0; v.v = this.H * 6; } else v.v += s.v; this.levend.add(s.land); return false; }); tegelsBewegen = true; }
