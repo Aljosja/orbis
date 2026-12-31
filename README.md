@@ -5,6 +5,7 @@ Een PWA met een tastbare 2,5D-wereldkaart. Sleep, knijp, draai en kantel; tik op
 - **Deelgebieden:** 18 landen vallen bij inzoomen of kiezen uiteen in 361 staten, provincies en regio's, met hoofdstad en oppervlakte.
 - **Oefenen:** landen vinden, vlaggen en hoofdsteden, per werelddeel of binnen een land. Wat je fout had, komt vaker terug.
 - **Ontdekte wereld:** elk goed antwoord geeft een land een laag glazuur; drie lagen is ontdekt. De voortgang staat alleen op het toestel.
+- **Welke dag is het waar:** een laag die elke tegel kleurt naar de datum ter plaatse, met live aftellen tot middernacht.
 
 **Live:** https://aljosja.github.io/orbis/
 
@@ -21,6 +22,7 @@ npm test           # Playwright-tests met aanraakgebaren (na de build); of één
 node tests/vragen.mjs         # controle van de oefenvragen, zonder browser
 node tests/prestaties.mjs 4   # framerate en JavaScript-tijd, CPU 4x vertraagd
 npm run data       # gegevens opnieuw samenstellen
+npm run zones      # tijdzones per tegel opnieuw samenstellen
 npm run icons      # app-iconen opnieuw tekenen
 ```
 
@@ -30,6 +32,7 @@ De tests en iconen gebruiken een Playwright die al op de machine staat. Elke pus
 
 - `scripts/build-data.mjs` haalt de bronnen met vaste versies op en maakt `public/data/`. Het controleert of elk gebied op de kaart gegevens en een vlag heeft en of er geen gaten of overlappen in de kaart zitten. Het resultaat staat in [`scripts/datarapport.md`](scripts/datarapport.md). Correcties staan apart in `scripts/correcties.mjs`, de deelgebieden in `scripts/delen.mjs`. Landen en deelgebieden delen één topologie, dus hun randen sluiten precies aan.
 - `src/kaart/` is een kleine eigen WebGL2-renderer. Alle landen zitten in één buffer, de stand per land in een textuur. Een web worker bouwt de driehoeken. Het gedetailleerde niveau laadt pas bij inzoomen.
+- `scripts/zones.mjs` koppelt tegels aan tijdzones (`public/data/zones.json`); `src/dagen.ts` rekent met `Intl` en `src/ui/dagen.ts` toont de daglaag.
 - `src/leren.ts` kiest de vragen en houdt de voortgang bij; `src/ui/oefenen.ts` is het scherm daarvoor.
 - `src/veer.ts` is het ene veermodel achter camera, tegels en paneel. Elk doel kan op elk moment veranderen, met behoud van plaats en snelheid.
 
@@ -47,6 +50,7 @@ Een gebied met een eigen ISO 3166-1-code krijgt een eigen tegel (249), plus Koso
 | Hoofdsteden, talen, munten | [mledoze/countries](https://github.com/mledoze/countries) 5.1, met correcties | ODbL 1.0 |
 | Nederlandse namen | [Unicode CLDR](https://cldr.unicode.org/) 49 | Unicode License v3 |
 | Vlaggen | [flag-icons](https://github.com/lipis/flag-icons) 7.9 | MIT |
+| Tijdzones per land | [IANA tzdb](https://www.iana.org/time-zones) 2026e, zone.tab | Publiek domein |
 | Letter | [Familjen Grotesk](https://github.com/Familjen/Familjen-Grotesk) | SIL OFL 1.1 |
 | Driehoeken | [earcut](https://github.com/mapbox/earcut) | ISC |
 

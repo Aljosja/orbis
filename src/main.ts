@@ -7,6 +7,7 @@ import { zoeken } from './ui/zoek';
 import { overInhoud } from './ui/over';
 import { Oefenen } from './ui/oefenen';
 import { ontdekt } from './leren';
+import { Dagen } from './ui/dagen';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const lees = (k: string) => { try { return localStorage.getItem('wereldkaart.' + k); } catch { return null; } };
@@ -21,8 +22,17 @@ const donker = () => { const t = document.documentElement.dataset.thema; return 
 function thema(direct = false) { $<HTMLMetaElement>('meta[name=theme-color]').content = donker() ? '#15121f' : '#d9d5e3'; kaart?.zetThema(donker(), direct); }
 donkerMq.addEventListener('change', () => thema());
 
+/* ---------------------------------------------------------------- welke dag is het waar */
+const dagen = new Dagen({ kaart: () => kaart, paneel, gekozen: () => huidig ? opIso.get(huidig)! : -1 });
+async function toonDagen(aan: boolean) {
+  if (aan === dagen.aan) return; if (aan) toonOntdekt(false);
+  try { await dagen.zet(aan); } catch { toast('De tijdzones konden niet laden.'); return; }
+  if (huidig) paneel.toon(tegels[opIso.get(huidig)!]); vrij();
+}
+$('#dagen').addEventListener('click', () => toonDagen(!dagen.aan));
+
 /* ---------------------------------------------------------------- kiezen en route */
-function vrij(direct = false) { const [l, b] = paneel.ruimte; kaart?.zetVrij(l, 0, l ? 0 : 66, b, direct); }
+function vrij(direct = false) { const [l, b] = paneel.ruimte; kaart?.zetVrij(l, 0, dagen.hoogte || (l ? 0 : 66), b, direct); }
 function kies(iso: string | null, vlieg = true) {
   if (iso === huidig) { if (iso && vlieg) kaart?.vliegNaar(opIso.get(iso)!); return; }
   huidig = iso; const nr = iso ? opIso.get(iso)! : -1;
@@ -69,7 +79,7 @@ over.addEventListener('change', (e) => { const w = (e.target as HTMLInputElement
 /* ---------------------------------------------------------------- oefenen en de ontdekte wereld */
 const wortel = document.documentElement, wereldPil = $('#ontdekt');
 /** Klei voor alles wat je nog niet kent; blijft aan tot je hem uitzet. */
-function toonOntdekt(aan: boolean) { wortel.toggleAttribute('data-ontdekt', aan); kaart?.zetKlei(aan); if (aan) { const [n, tot] = ontdekt(); wereldPil.querySelector('span')!.textContent = `Ontdekt: ${n} van ${tot}`; if (huidig) ga(null); vrij(); kaart?.wereld(); } }
+function toonOntdekt(aan: boolean) { wortel.toggleAttribute('data-ontdekt', aan); kaart?.zetKlei(aan); if (aan) { toonDagen(false); const [n, tot] = ontdekt(); wereldPil.querySelector('span')!.textContent = `Ontdekt: ${n} van ${tot}`; if (huidig) ga(null); vrij(); kaart?.wereld(); } }
 /** Oefenen krijgt een eigen stap in de geschiedenis, zodat de terugknop de ronde sluit. */
 const einde = () => { if ((history.state as Stap | null)?.oefenen) history.back(); else klaar(); };
 function klaar() { oefenen!.stop(); wortel.removeAttribute('data-oefent'); vrij(); kaart?.wereld(); installatie(); }
@@ -114,17 +124,17 @@ async function start() {
   if (location.hash && !iso) history.replaceState(null, '', kaal());
   oefenen = new Oefenen({
     kaart: () => kaart, lees, bewaar, ontdekt: toonOntdekt, einde,
-    begin: () => { if (huidig) ga(null); toonOntdekt(false); wortel.setAttribute('data-oefent', ''); history.pushState({ oefenen: true } satisfies Stap, '', kaal()); installatie(); }
+    begin: () => { if (huidig) ga(null); toonOntdekt(false); toonDagen(false); wortel.setAttribute('data-oefent', ''); history.pushState({ oefenen: true } satisfies Stap, '', kaal()); installatie(); }
   });
   if (kaart) {
     oefenen.glazuur(true); const k = kaart; k.opKies = (i) => { if (oefenen!.bezig) { oefenen!.tik(i); return; } if (i || huidig) ga(i); };
-    k.opFrame = () => { const b = Math.atan2(Math.sin(k.cam.b.x), Math.cos(k.cam.b.x)), scheef = Math.abs(b) > 0.03 || k.cam.p.x < 0.25 || k.cam.p.x > 0.85; if (kompas.hidden === scheef) kompas.hidden = !scheef; if (scheef) (kompas.firstElementChild as SVGElement).style.transform = `rotate(${b}rad)`; };
+    k.opFrame = () => { dagen.plaats(); const b = Math.atan2(Math.sin(k.cam.b.x), Math.cos(k.cam.b.x)), scheef = Math.abs(b) > 0.03 || k.cam.p.x < 0.25 || k.cam.p.x > 0.85; if (kompas.hidden === scheef) kompas.hidden = !scheef; if (scheef) (kompas.firstElementChild as SVGElement).style.transform = `rotate(${b}rad)`; };
     k.maat(); thema(true); vrij(true); k.wereld(true); k.wek();
     await Promise.all([k.laad(0), Promise.race([document.fonts.load('600 14px "Familjen Grotesk"', 'aāé'), new Promise((r) => setTimeout(r, 2500))]).catch(() => {})]);
     k.opening(); k.maakLabels();
   }
   if (iso) kies(iso); else kaart?.begin();
-  (window as unknown as { wereldkaart: unknown }).wereldkaart = { kaart, paneel, landen, tegels, oefenen };
+  (window as unknown as { wereldkaart: unknown }).wereldkaart = { kaart, dagen, paneel, landen, tegels, oefenen };
   document.documentElement.dataset.klaar = '1';
   // de rest pas als de kaart staat
   const later = window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 400));

@@ -7,6 +7,7 @@
   "license": "MIT",
   "scripts": {
     "data": "node scripts/build-data.mjs",
+    "zones": "node scripts/zones.mjs",
     "icons": "node scripts/icons.mjs",
     "dev": "vite",
     "controle": "tsc",

@@ -34,6 +34,12 @@ async function vingers(p, stappen, los = true, pauze = 16) {
 const lijn = (n, f) => Array.from({ length: n + 1 }, (_, i) => f(i / n));
 const zoek = async (p, t) => { await p.fill('#q', t); await p.waitForSelector('#treffers li[data-iso]'); return p.locator('#treffers li').first().getAttribute('data-iso'); };
 
+/** Daglaag met een vaste klok: oudejaarsavond 21.58.52 in Nederland, 68 seconden voor middernacht in Moskou. */
+const zet = (p, t) => p.clock.setFixedTime(new Date(t)), start = async (o, t) => { const p = await open(o); await zet(p, t); await p.click('#dagen'); await p.waitForSelector('#dagkaart .teller'); await p.waitForTimeout(2300); await rust(p); return p; };
+const st = (p, i) => p.evaluate((i) => { const d = wereldkaart.dagen, l = wereldkaart.tegels.findIndex((t) => t.i === i), s = d.vorige[l]; return s && (s.deels ? 'deels' : s.al ? 'al' : 'nog'); }, i);
+const NU = '2026-12-31T20:58:52Z', NL = { ...MOBIEL, timezoneId: 'Europe/Amsterdam' };
+const tijd = async (p, i) => { await p.evaluate((i) => { location.hash = '#' + i; }, i); await p.waitForTimeout(300); await rust(p); return (await p.locator('.laag:not(.oud) .tijd').innerText()).replace(/\s+/g, ' '); };
+
 const groepen = {
   async gebaren() {
     const p = await open(MOBIEL); await beeld(p, 'mobiel-start');
@@ -175,6 +181,31 @@ const groepen = {
       const n = await p.evaluate(() => wereldkaart.kaart.labels.items.filter((t) => t.aan && !t.soort).map((t) => wereldkaart.tegels[t.land].i)); await beeld(p, 'buren-' + i); for (const b of [i, ...buren.split(' ')]) assert.ok(n.includes(b), `${b} zichtbaar bij ${i}: ${n}`);
     }
     assert.deepEqual(p.fouten, []);
+  },
+  async dagen() {
+    const p = await start(NL, NU); let t = await p.locator('#dagkaart').innerText(); await beeld(p, 'dagen-start');
+    for (const w of ['donderdag 31 december', '02:01:08', 'tot 1 januari 2027', '00:01:08', 'Moskou', 'Nog 31 december']) assert.ok(t.replace(/\n/g, ' ').includes(w), `${w} in ${t}`);
+    for (const [i, w] of Object.entries({ NL: 'nog', TR: 'nog', IR: 'al', IN: 'al', JP: 'al', NZ: 'al', US: 'nog', 'US-HI': 'nog', RU: 'deels', AQ: null })) assert.equal(await st(p, i), w, i);
+    t = await tijd(p, 'NP'); assert.ok(t.includes('vrijdag 1 januari, 02:43') && t.includes('al 02:43:52'), t); await p.waitForTimeout(500); await beeld(p, 'dagen-nepal');
+    t = await tijd(p, 'RU'); assert.ok(t.includes('Kamtsjatka 1 januari, 08:58 +8u58') && t.includes('Moskou 31 december, 23:58 −1:08'), t); await p.waitForTimeout(800); await beeld(p, 'dagen-rusland');
+    t = await tijd(p, 'US-TX'); assert.ok(t.includes('Austin 31 december, 14:58') && t.includes('El Paso'), t); assert.ok((await tijd(p, 'AQ')).includes('Geen eigen tijd'));
+    // middernacht in Moskou en Istanbul: ze verspringen vanzelf
+    await p.tap('#wereld'); await zet(p, '2026-12-31T21:00:00Z'); await p.waitForTimeout(2200); await rust(p); assert.equal(await st(p, 'TR'), 'al'); assert.ok((await p.locator('#dagkaart').innerText()).includes('02:00:00')); await beeld(p, 'dagen-wereld');
+    // tijden op de kaart overlappen niet
+    for (const q of [[0, 92, 4.2], [15, 45, 3], [-120, 50, 2.6]]) { await kijk(p, ...q); await p.waitForTimeout(1500); await beeld(p, 'dagen-z' + q[2]); const r = await p.evaluate(() => { const v = [...document.querySelectorAll('#tijden span:not([hidden])')].map((e) => e.getBoundingClientRect()); let n = 0; v.forEach((a, i) => v.slice(i + 1).forEach((b) => { if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) n++; })); return [v.length, n]; }); assert.ok(r[0] > 5, `tijden ${r}`); assert.equal(r[1], 0, 'overlap'); }
+    assert.deepEqual(p.fouten, []);
+  },
+  async dagwissel() {
+    let t; const p = await start(NL, NU);
+    // na middernacht thuis, en rond de middag drie datums tegelijk
+    await zet(p, '2026-12-31T23:05:00Z'); await p.waitForTimeout(1200); t = await p.locator('#dagkaart').innerText(); assert.ok(t.includes('vrijdag 1 januari') && t.includes('00:05:00') && t.includes('al 1 januari 2027'), t);
+    await zet(p, '2027-01-01T10:30:00Z'); await p.waitForTimeout(1200); t = await p.locator('#dagkaart').innerText(); assert.ok(t.includes('Al 2 januari') && t.includes('of eerder') && t.includes('12:30:00'), t); assert.equal(await st(p, 'KI'), 'deels'); assert.equal(await st(p, 'WS'), 'nog');
+    // zomertijd
+    await zet(p, '2026-07-01T12:00:00Z'); await p.waitForTimeout(1200); assert.ok((await tijd(p, 'GB')).includes('13:00')); assert.ok((await tijd(p, 'NL')).includes('14:00'));
+    // oefenen en uitzetten halen de laag weg
+    await p.tap('#wereld'); await rust(p); await p.tap('#dagen'); assert.ok(await p.locator('#dagkaart').isHidden()); await p.waitForFunction(() => wereldkaart.kaart.dag.x === 0 && !wereldkaart.kaart.open.size); await p.tap('#dagen'); await p.tap('#oefen'); await p.tap('#keuze [data-doe=start]'); await rust(p); assert.ok(await p.locator('#dagkaart').isHidden()); assert.ok(await p.locator('#dagen').isHidden());
+    const b = await start({ ...BREED, colorScheme: 'dark', timezoneId: 'America/New_York' }, NU); await b.click('#wereld'); await rust(b); await b.waitForTimeout(1200); assert.ok((await b.locator('#dagkaart').innerText()).includes('08:01:08')); await beeld(b, 'dagen-breed-donker'); await b.evaluate(() => { location.hash = '#BR'; }); await b.waitForTimeout(500); await rust(b); await b.waitForTimeout(900); await beeld(b, 'dagen-breed-brazilie');
+    assert.deepEqual([...p.fouten, ...b.fouten], []);
   },
   async pwa() {
     const c = await browser.newContext({ ...MOBIEL }), p = await c.newPage(); await p.goto(URL_); await p.waitForSelector('html[data-klaar]');

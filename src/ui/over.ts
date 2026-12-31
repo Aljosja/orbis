@@ -8,6 +8,7 @@ export function overInhoud(thema: string) {
 ${melding()}
 <h3>Weergave</h3><fieldset class="keuze" aria-label="Weergave">${k('auto', 'Automatisch')}${k('licht', 'Licht')}${k('donker', 'Donker')}</fieldset>
 <h3>Bediening</h3><ul><li>Sleep met één vinger, knijp om te zoomen, dubbeltik om in te zoomen.</li><li>Draai met twee vingers, of schuif ze samen omhoog of omlaag om te kantelen.</li><li>Met de muis: het wiel zoomt, slepen met de rechterknop of met Ctrl draait en kantelt.</li><li>Met het toetsenbord: pijltjes, plus, min en Enter. Met / ga je naar het zoekveld.</li></ul>
+<h3>Welke dag is het waar?</h3><p>De klokknop kleurt de kaart naar datum: goud is al in de nieuwste dag, paars nog niet. Hoe voller de kleur, hoe dichter bij middernacht. Strepen: de datumgrens loopt nu door dat land. Bij elk land staat hoelang het nog duurt (−) of hoelang het al zover is (+). De app rekent met de klok en de tijdzones van je apparaat.</p>
 <h3>Oefenen</h3><p>Elk goed antwoord geeft een land een laag glazuur. Wat je fout had, komt vaker terug. Je voortgang staat alleen op dit apparaat.</p>
 <h3>Betwiste gebieden</h3><p>De kaart volgt één regel: een gebied met een eigen ISO 3166-1-code krijgt een eigen tegel. Kosovo staat er ook apart op, met de voorlopige code XK. Gebieden zonder eigen code, zoals Somaliland, Noord-Cyprus en Transnistrië, horen bij het land waar de ISO ze onder laat vallen.</p>
 <p>Betwiste grensgebieden staan bij het land dat ze bestuurt, behalve waar de Verenigde Naties dat uitdrukkelijk niet erkennen: de Krim staat bij Oekraïne, de Golan bij Syrië en Oost-Jeruzalem bij Palestina. Bij betwiste landen staat een korte toelichting. De kaart neemt geen standpunt in.</p>
@@ -17,6 +18,7 @@ ${melding()}
 <li>Hoofdsteden, talen en munten: ${link('https://github.com/mledoze/countries', 'mledoze/countries')} 5.1, ${link('https://opendatacommons.org/licenses/odbl/1-0/', 'ODbL 1.0')}, nagelopen en aangepast in december 2026. Het samengestelde gegevensbestand valt daarom ook onder de ODbL.</li>
 <li>Nederlandse namen: ${link('https://cldr.unicode.org/', 'Unicode CLDR')} 49, Unicode License v3.</li>
 <li>Vlaggen: ${link('https://flagicons.lipis.dev/', 'flag-icons')} 7.9, MIT. Alle vlaggen staan in de verhouding 4:3; in het echt verschilt die per land.</li>
+<li>Tijdzones: ${link('https://www.iana.org/time-zones', 'IANA tzdb')} 2026e, publiek domein. Uithoeken met een paar duizend inwoners en een eigen tijd zijn weggelaten.</li>
 <li>Letter: ${link('https://github.com/Familjen/Familjen-Grotesk', 'Familjen Grotesk')}, SIL Open Font License 1.1.</li>
 <li>Driehoeken: ${link('https://github.com/mapbox/earcut', 'earcut')}, ISC.</li></ul>
 <p>De volledige licentieteksten van vlaggen, letter en overige onderdelen staan in <a href="${import.meta.env.BASE_URL}licenties.txt" target="_blank">licenties.txt</a>.</p>

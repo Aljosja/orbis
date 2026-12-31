@@ -10,9 +10,9 @@ vec4 staat(int rij){ return texelFetch(uStaat, ivec2(int(aS.y) + int(aS.x >> 3u)
 `;
 export const landV = KOP + LAND_IN + `
 uniform float uRand; uniform float uPx;
-out vec3 vKleur; out vec3 vP; out vec2 vN; out float vRand; out float vZij; out float vHoog; flat out float vGloed; flat out float vLift; flat out int vSoort; flat out float vGlans; flat out float vToon;
+out vec3 vKleur; out vec3 vP; out vec2 vN; out float vRand; out float vZij; out float vHoog; flat out float vGloed; flat out float vLift; flat out int vSoort; flat out float vGlans; flat out float vToon; flat out vec4 vDag;
 void main(){
-  vec4 s = staat(0), t = staat(1); int soort = int(aS.x & 7u);
+  vDag = staat(2); vec4 s = staat(0), t = staat(1); int soort = int(aS.x & 7u);
   float top = max(0.02 * uH, uH + s.r); vec2 n = aN * (127.0/63.0);
   vec3 p = vec3(aPos - uT, soort == 4 ? 0.0 : top);
   float w = (uM * vec4(p, 1.0)).w;
@@ -29,14 +29,17 @@ float glans(vec3 p, float macht){ vec3 v = normalize(uOog - p), h = normalize(v 
 float ruis(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
 `;
 export const landF = KOP + LICHT + `
-in vec3 vKleur; in vec3 vP; in vec2 vN; in float vRand; in float vZij; in float vHoog; flat in float vGloed; flat in float vLift; flat in int vSoort; flat in float vGlans; flat in float vToon;
+in vec3 vKleur; in vec3 vP; in vec2 vN; in float vRand; in float vZij; in float vHoog; flat in float vGloed; flat in float vLift; flat in int vSoort; flat in float vGlans; flat in float vToon; flat in vec4 vDag;
+uniform float uDag; uniform vec3 uNieuw; uniform float uStreep; uniform vec2 uT;
 uniform vec3 uKleiKleur; uniform float uKlei;
 uniform sampler2D uSchaduw; uniform vec2 uScherm; uniform vec3 uAccent; uniform vec3 uMeer; uniform float uSterk;
 out vec4 kleur;
 void main(){
   // Ontdekte wereld: onbekende landen zijn ongebakken klei, elke laag glazuur brengt kleur en glans terug.
   float kaal = uKlei * pow(1.0 - vGlans, 1.7); vec3 basis = mix(vec3(dot(vKleur, vec3(0.3, 0.59, 0.11))), vKleur, 1.0 + 0.22 * vGlans);
-  vec3 k = mix(mix(basis, uKleiKleur, kaal * 0.94), uAccent, vGloed) * vToon;
+  // Welke dag: één kleur per datum; strepen als de datumgrens nu door het land loopt.
+  vec2 pl = vP.xy + uT; float st = (pl.x + pl.y) / uStreep; vec3 dag = mix(vDag.rgb, uNieuw, vDag.a * step(0.5, fract(st)));
+  vec3 k = mix(mix(mix(basis, uKleiKleur, kaal * 0.94) * vToon, dag, uDag), uAccent * mix(vToon, 1.0, uDag), vGloed);
   if (vSoort == 5) k = mix(uMeer, uAccent * 0.72, vGloed * 0.8);
   vec2 l = normalize(uLicht.xy);
   if (vZij > 0.5) {

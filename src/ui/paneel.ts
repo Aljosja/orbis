@@ -8,7 +8,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const DELEN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3.5M8 7l4-3.5L16 7M7 11H5.5v9h13v-9H17"/></svg>';
 
 export class Paneel {
-  open = false; opSluit: () => void = () => {}; opPlek: (zichtbaar: number) => void = () => {}; opDeel: (l: Tegel) => void = () => {}; opLand: (iso: string) => void = () => {}; /** Omtrek van een tegel als SVG. */ vorm: (iso: string) => Promise<string> = async () => '';
+  open = false; opSluit: () => void = () => {}; opPlek: (zichtbaar: number) => void = () => {}; opDeel: (l: Tegel) => void = () => {}; opLand: (iso: string) => void = () => {}; /** Omtrek van een tegel als SVG. */ vorm: (iso: string) => Promise<string> = async () => ''; /** Datum en tijd ter plaatse, zolang de daglaag aanstaat. */ tijd: (iso: string) => string = () => '';
   private p = new Veer(0, 15, 0.82, 0.1); private zwaai = new Veer(0, 11, 0.42, 0.02);
   private delen: { el: HTMLElement; y: Veer; a: Veer; wacht: number; vlag: boolean }[] = [];
   private laag: HTMLElement | null = null; private maat = 0; private rust = 0; private sleep: { id: number; begin: number; basis: number; vast: boolean; x0: number; y0: number } | null = null; private vorigP = 0; private snel = 0;
@@ -56,6 +56,9 @@ export class Paneel {
     if (rustig()) { this.p.zet(this.rust); this.zwaai.zet(0); for (const t of this.delen) { t.y.zet(0); t.a.zet(1); t.wacht = 0; } }
     this.plaats(); wek(this.stap);
   }
+  /** De klok tikt: alleen de tijd in het paneel verversen. */
+  tik() { const t = this.laag?.querySelector('.tijd'); if (t && this.land) t.innerHTML = this.tijd(this.land.i); }
+  private tijdvak(l: Tegel) { const t = this.tijd(l.i); return t ? `<div class="tijd" aria-live="off" data-i>${t}</div>` : ''; }
   sluit() { if (!this.open) return; this.open = false; this.p.doel = this.maat; if (rustig()) this.p.zet(this.maat); wek(this.stap); }
 
   /** Hoeveel lagen glazuur een land al heeft, zodra je ermee geoefend hebt. */
@@ -63,7 +66,7 @@ export class Paneel {
   private stuk(d: Deel) {
     const land = landen[opIso.get(d.l)!], opp = oppervlakte(d);
     return `<div class="kop">${EIGEN_VLAG.has(d.i) ? `<div class="vlag" data-i><img data-vlag="${d.i}" alt="Vlag van ${esc(d.n)}" hidden></div>` : '<div class="vorm" data-i></div>'}<div data-i><h2${/\S{13}/.test(d.n) ? ' class="lang"' : ''}>${esc(d.n)}</h2><p>${esc(d.y)}</p></div></div>
-<button class="hoort" type="button" data-doe="land" data-i><img data-vlag="${land.i}" alt="" hidden><span><small>Hoort bij</small>${esc(land.n)}</span></button>
+<button class="hoort" type="button" data-doe="land" data-i><img data-vlag="${land.i}" alt="" hidden><span><small>Hoort bij</small>${esc(land.n)}</span></button>${this.tijdvak(d)}
 <dl class="feiten">${d.h ? `<div data-i><dt>Hoofdstad</dt><dd>${esc(d.h)}</dd></div>` : ''}${opp ? `<div data-i><dt>Oppervlakte</dt><dd>${opp}</dd></div>` : ''}</dl>
 ${this.lagen(d)}<button class="deel" type="button" data-doe="deel" data-i>${DELEN}Deel dit gebied</button>`;
   }
@@ -71,7 +74,7 @@ ${this.lagen(d)}<button class="deel" type="button" data-doe="deel" data-i>${DELE
     const status = l.s ? `${l.s} · ${l.r}` : l.r, jaar = l.p && !l.o ? `<small>peiljaar ${l.j}</small>` : l.o && l.p ? `<small>≈ ${l.p.toLocaleString('nl-NL')} tijdelijk (${l.j})</small>` : '';
     const h = l.h.map(([n, r]) => `<li>${esc(n)}${r ? ` <span>${esc(r)}</span>` : ''}</li>`).join('');
     const munt = l.m.map(([n, s, c]) => `<div class="munt"><i aria-hidden="true">${esc(s)}</i><div>${esc(n)}<small>${esc(s)} · ${c}</small></div></div>`).join('');
-    return `<div class="kop"><div class="vlag" data-i><img data-vlag="${l.i}" alt="Vlag van ${esc(l.n)}" hidden></div><div data-i><h2${/\S{13}/.test(l.n) ? ' class="lang"' : ''}>${esc(l.n).replace(/([a-z]{4})(eilanden|eiland|gebieden|territorium)/g, '$1\u00AD$2')}</h2><p>${esc(status)}</p></div></div>
+    return `<div class="kop"><div class="vlag" data-i><img data-vlag="${l.i}" alt="Vlag van ${esc(l.n)}" hidden></div><div data-i><h2${/\S{13}/.test(l.n) ? ' class="lang"' : ''}>${esc(l.n).replace(/([a-z]{4})(eilanden|eiland|gebieden|territorium)/g, '$1\u00AD$2')}</h2><p>${esc(status)}</p></div></div>${this.tijdvak(l)}
 <dl class="feiten"><div data-i><dt>${l.c ?? 'Hoofdstad'}</dt><dd>${h ? `<ul>${h}</ul>` : 'Geen'}</dd></div>
 <div data-i><dt>Inwoners</dt><dd>${inwoners(l)}${jaar}</dd></div>
 <div class="breed" data-i><dt>${l.t.length === 1 ? 'Taal' : 'Talen'}</dt><dd>${l.t.length ? esc(l.t.join(', ')) : 'Geen vaste taal'}</dd></div>

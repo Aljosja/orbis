@@ -10,6 +10,8 @@ import { DONKER, LICHT, type Naam } from './thema';
 
 interface Niveau extends Bouwsel { vao: WebGLVertexArrayObject; schaduwVao?: WebGLVertexArrayObject; landDoos: Float32Array }
 type Prog = { p: WebGLProgram; u: Record<string, WebGLUniformLocation> };
+/** Stand van een tegel in de daglaag: is de nieuwste datum er al, hoeveel uur scheelt dat, en loopt de grens erdoorheen? */
+export interface Dagstand { al: boolean; uren: number; deels: boolean }
 const DIK = 7, BREED = 1024, TOON = [1, 0.925, 1.07, 0.965, 1.035];
 
 export class Kaart {
@@ -22,9 +24,10 @@ export class Kaart {
   /** Uit elkaar gevallen landen, met hoe ver het kleurverschil tussen de stukken al zichtbaar is. */ private open = new Map<number, Veer>();
   /** Tegels die getekend worden: gesloten landen en de stukken van open landen; en per nummer hoeveel er tot daar niet meedoen. */ private zichtbaar: number[] = []; private weggelaten = new Uint16Array(BREED + 1);
   /** 'auto': landen vallen uiteen bij inzoomen of kiezen; 'uit': nooit; een nummer: alleen dat land. */ deling: 'auto' | 'uit' | number = 'auto'; /** Verberg namen tijdens het oefenen. */ geheim = false; private buurt = false; private zoekPlek = false;
+  private dag = new Veer(0, 6, 1, 0.002); private dagen: (Dagstand | null)[] = []; /** Landen die open blijven zolang de daglaag aanstaat, omdat ze meer tijdzones hebben. */ private dagOpen = new Set<number>();
   private klei = new Veer(0, 5, 1, 0.002); private laden: (Promise<void> | undefined)[] = [];
   private levend = new Set<number>(); private stoten: { t: number; land: number; v: number }[] = [];
-  private staat = new Float32Array(BREED * 2 * 4); private staatTex!: WebGLTexture; private staatVuil = true;
+  private staat = new Float32Array(BREED * 3 * 4); private staatTex!: WebGLTexture; private staatVuil = true;
   private thema = new Veer(0, 8); private P: Record<string, Prog> = {};
   private bord!: { vao: WebGLVertexArrayObject; zee: number; rest: number; lijnBegin: number; lijn: number };
   private lab!: { vao: WebGLVertexArrayObject; vast: WebGLBuffer; dyn: WebGLBuffer; tex: WebGLTexture };
@@ -62,7 +65,7 @@ export class Kaart {
       return { p, u };
     };
     this.P = { land: prog(S.landV, S.landF), schaduw: prog(S.schaduwV, S.schaduwF), vaag: prog(S.vlakV, S.vaagF), tafel: prog(S.vlakV, S.tafelF), bord: prog(S.bordV, S.bordF), label: prog(S.labelV, S.labelF) };
-    this.staatTex = this.textuur(gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, BREED, 2, 0, gl.RGBA, gl.FLOAT, null); this.staatVuil = true;
+    this.staatTex = this.textuur(gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, BREED, 3, 0, gl.RGBA, gl.FLOAT, null); this.staatVuil = true;
     this.fb = [0, 1].map(() => ({ f: gl.createFramebuffer()!, t: this.textuur(gl.LINEAR), w: 0, h: 0 }));
     this.maakBord();
   }
@@ -181,6 +184,16 @@ export class Kaart {
   zetGlans(l: number, v: number, direct = false) { const g = this.glans[l]; if (direct || rustig()) g.zet(v); else g.doel = v; this.levend.add(l); this.staatVuil = this.vuil = true; }
   /** Ontdekte wereld: alles zonder glazuur wordt klei. */
   zetKlei(aan: boolean) { this.klei.doel = aan ? 1 : 0; if (rustig()) this.klei.zet(this.klei.doel); this.staatVuil = this.vuil = true; this.wek(); }
+  /** Daglaag: kleurt elke tegel naar zijn datum. Null zet de laag uit. Houdt de zee niet onnodig wakker. */
+  zetDagen(d: (Dagstand | null)[] | null, open: Set<number> = new Set()) {
+    this.dag.doel = d ? 1 : 0; if (rustig()) this.dag.zet(this.dag.doel); if (d) this.dagen = d; this.dagOpen = open; this.staatVuil = this.vuil = true; wek(this.frame);
+  }
+  /** Middernacht: deze tegels springen even op. */
+  spring(ls: number[]) { if (rustig()) return; const nu = performance.now(); for (const l of ls) this.stoten.push({ t: nu + Math.random() * 300, land: l, v: this.H * 16 }); this.wek(); }
+  /** Tegels die nu getekend worden: gesloten landen en stukken van open landen. */
+  get tegelsNu(): readonly number[] { return this.zichtbaar; }
+  /** Waar een kaartpunt op een tegel op het scherm staat, en hoeveel pixels een kaarteenheid daar is. */
+  opScherm(l: number, x: number, y: number) { return this.cam.scherm(x, y, this.H + this.lift[l].x); }
   /** Omtrek van een tegel als SVG, voor het paneel. */
   omtrek(l: number): string {
     const n = this.niveaus[1] ?? this.niveaus[0]; if (!n) return ''; const [a, b, c, d] = tegels[l].v, m = Math.max(c - a, d - b) * 0.05; let p = '';
@@ -199,7 +212,7 @@ export class Kaart {
     const m = Math.min(this.cam.W, this.cam.H), thuis = this.thuis, r = 40 / this.cam.schaal; let anders = false;
     const h = [[0, 0], [this.cam.W, 0], [0, this.cam.H], [this.cam.W, this.cam.H]].map(([x, y]) => this.cam.grond(x, y)), xs = h.map((p) => p[0]), ys = h.map((p) => p[1]), a = Math.min(...xs) - r, b = Math.min(...ys) - r, c = Math.max(...xs) + r, d = Math.max(...ys) + r;
     for (const [l, ds] of delenVan) {
-      const o = this.open.get(l), px = Math.sqrt(landen[l].g) * this.cam.schaal, wil = this.deling === 'uit' ? false : this.deling === l || (this.deling === 'auto' && (thuis === l || (px > m * (o ? 0.4 : 0.48) && landen[l].v[0] < c && landen[l].v[2] > a && landen[l].v[1] < d && landen[l].v[3] > b)));
+      const o = this.open.get(l), px = Math.sqrt(landen[l].g) * this.cam.schaal, wil = this.deling === 'uit' ? false : this.deling === l || (this.deling === 'auto' && (thuis === l || this.dagOpen.has(l) || (px > m * (o ? 0.4 : 0.48) && landen[l].v[0] < c && landen[l].v[2] > a && landen[l].v[1] < d && landen[l].v[3] > b)));
       if (wil && !o) {
         const v = new Veer(0, 6, 1, 0.01); v.doel = 1; if (rustig()) v.zet(1); this.open.set(l, v); anders = true;
         const [x, y] = landen[l].q[0], nu = performance.now(), straal = Math.max(1, Math.sqrt(landen[l].g));
@@ -280,7 +293,7 @@ export class Kaart {
     if (this.open.has(this.gekozen) && beweegt) { const d = this.hef(this.gekozen); for (const t of delenVan.get(this.gekozen)!) if (this.lift[t].doel !== d && t !== this.drukLand && t !== this.zweefLand) { this.lift[t].doel = d; this.levend.add(t); } }
     if (this.gekozen >= 0 && beweegt) { const v = this.lift[this.gekozen], d = this.stoten.some((s) => s.land === this.gekozen) ? v.doel : this.hef(this.gekozen) + (this.drukLand === this.gekozen ? -0.45 * this.H : 0); if (v.doel !== d) { v.doel = d; this.levend.add(this.gekozen); } }
     for (const l of this.levend) { const a = this.lift[l].stap(dt), b = this.gloed[l].stap(dt), c = this.glans[l].stap(dt); if (!a && !b && !c) this.levend.delete(l); this.staatVuil = true; tegelsBewegen = true; }
-    let kleurt = this.klei.stap(dt); for (const v of this.open.values()) if (v.stap(dt)) { kleurt = true; if (v.doel === 0 && v.x < 0.02) this.deel(); } if (kleurt) this.staatVuil = this.vuil = true;
+    let kleurt = this.klei.stap(dt); if (this.dag.stap(dt)) kleurt = true; for (const v of this.open.values()) if (v.stap(dt)) { kleurt = true; if (v.doel === 0 && v.x < 0.02) this.deel(); } if (kleurt) this.staatVuil = this.vuil = true;
     if (this.thema.stap(dt)) this.staatVuil = this.vuil = true;
     if (this.zweefPlek && !this.bed.actief) { this.zweef(this.raak(this.zweefPlek[0], this.zweefPlek[1])); if (!beweegt) this.zweefPlek = null; }
     if (this.buurt && this.labels && this.niveaus[0]) { if (cam.wijze !== 'stil') this.zoekPlek = true; else if (this.zoekPlek) { this.zoekPlek = false; this.plaatsBuren(); this.vuil = true; } }
@@ -308,12 +321,15 @@ export class Kaart {
   private teken() {
     const { gl, cam, P, uit } = this, n = this.kiesNiveau(), H = this.H, w = this.el.width, h = this.el.height, D = this.thema.x, m = this.meting; m.tekenopdrachten = 0; m.driehoeken = 0;
     if (this.staatVuil) {
+      const oud = this.kleur('oudeDag'), nieuw = this.kleur('nieuweDag'), klei = this.kleur('klei');
       for (const l of this.zichtbaar) {
-        const o = ouder[l], t = 4 * BREED + 4 * l, k = landen[o < 0 ? l : o].k, a = LICHT.tinten[k], b = DONKER.tinten[k], e = o < 0 ? this.glans[l].x : this.glans[o].x + (this.glans[l].x - this.glans[o].x) * this.klei.x;
+        const o = ouder[l], t = 4 * BREED + 4 * l, k = landen[o < 0 ? l : o].k, a = LICHT.tinten[k], b = DONKER.tinten[k], z = 8 * BREED + 4 * l, dg = this.dagen[l], e = o < 0 ? this.glans[l].x : this.glans[o].x + (this.glans[l].x - this.glans[o].x) * this.klei.x;
         this.staat[4 * l] = this.lift[l].x; this.staat[4 * l + 1] = Math.min(1, Math.max(0, this.gloed[l].x)); this.staat[4 * l + 2] = e;
+        // hoe dichter bij middernacht, hoe voller de kleur
+        const vol = dg ? 1 - 0.5 * Math.min(1, dg.uren / 24) : 1, dk = dg ? (dg.al && !dg.deels ? nieuw : oud) : klei; for (let c = 0; c < 3; c++) this.staat[z + c] = dk[c] * vol + klei[c] * (1 - vol); this.staat[z + 3] = dg?.deels ? 1 : 0;
         for (let c = 0; c < 3; c++) this.staat[t + c] = a[c] + (b[c] - a[c]) * D; this.staat[t + 3] = o < 0 ? 1 : 1 + (TOON[tegels[l].k] - 1) * this.open.get(o)!.x;
       }
-      gl.bindTexture(gl.TEXTURE_2D, this.staatTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, BREED, 2, gl.RGBA, gl.FLOAT, this.staat); this.staatVuil = false;
+      gl.bindTexture(gl.TEXTURE_2D, this.staatTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, BREED, 3, gl.RGBA, gl.FLOAT, this.staat); this.staatVuil = false;
     }
     // het licht hangt linksboven de kijker en draait dus over de kaart mee
     const b = cam.b.x, lx = -0.52, ly = 0.42, L = [lx * Math.cos(b) - ly * Math.sin(b), lx * Math.sin(b) + ly * Math.cos(b), 0.74], val = [-L[0] / L[2] * 1.05, -L[1] / L[2] * 1.05];
@@ -344,7 +360,7 @@ export class Kaart {
 
     gl.viewport(0, 0, w, h); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.BLEND); gl.bindTexture(gl.TEXTURE_2D, this.fb[0].t);
     if (n) {
-      const u = gebruik(P.land); gl.uniform1f(u.uPx, 1 / cam.F); gl.uniform1f(u.uRand, Math.min(1.9, 0.5 + cam.schaal * 0.4)); gl.uniform1i(u.uSchaduw, 0); kl(u, 'uAccent', 'accent'); kl(u, 'uMeer', 'meer'); kl(u, 'uKleiKleur', 'klei'); gl.uniform1f(u.uKlei, this.klei.x);
+      const u = gebruik(P.land); gl.uniform1f(u.uPx, 1 / cam.F); gl.uniform1f(u.uRand, Math.min(1.9, 0.5 + cam.schaal * 0.4)); gl.uniform1i(u.uSchaduw, 0); kl(u, 'uAccent', 'accent'); kl(u, 'uMeer', 'meer'); kl(u, 'uKleiKleur', 'klei'); gl.uniform1f(u.uKlei, this.klei.x); kl(u, 'uNieuw', 'nieuweDag'); gl.uniform1f(u.uDag, this.dag.x); gl.uniform1f(u.uStreep, 2 ** Math.round(Math.log2(16 / cam.schaal)));
       gl.bindVertexArray(n.vao); for (const [s, c] of reeks) this.tri(s, c);
     }
     { const u = gebruik(P.bord); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.uniform1i(u.uSchaduw, 0); gl.uniform1f(u.uDik, DIK); gl.uniform1f(u.uTijd, this.tijd); gl.uniform1f(u.uGolf, rustig() ? 0 : 1); gl.uniform1f(u.uDiep, Math.min(1, Math.max(0, (cam.schaal - 1.1) / 1.4))); kl(u, 'uZee', 'zee'); kl(u, 'uOndiep', 'ondiep'); kl(u, 'uBordrand', 'rand'); kl(u, 'uLijn', 'lijn');
