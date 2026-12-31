@@ -4,8 +4,8 @@ import { nf } from '../data';
 import { rustig, wek } from '../veer';
 import { Aarde, R, REK, eenheid, graden, kruis, punt, richting, som, type V3 } from './aarde';
 
-export interface Thuis { /** wat er op een plek ligt */ waar(lon: number, lat: number): string; sluit(): void; stuk(): void }
-const klem = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v)), LAAGST = 1.1, HOOGST = 300, STRAAL = 58;
+export interface Thuis { /** wat er op een plek ligt */ waar(lon: number, lat: number): string; nederland(lon: number, lat: number): boolean; sluit(): void; stuk(): void }
+const klem = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v)), /** km boven de grond of het dak, zoals getekend; op de meter staat tweederde daarvan */ LAAGST = 0.12, HOOGST = 300, STRAAL = 58;
 const STREEK = ['N', 'NO', 'O', 'ZO', 'Z', 'ZW', 'W', 'NW'], TOETS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1], KeyA: [-1, 0], KeyD: [1, 0], KeyW: [0, 1], KeyS: [0, -1] };
 
 export class Vlucht {
@@ -21,8 +21,8 @@ export class Vlucht {
 <div class="gas" role="slider" tabindex="0" aria-label="Gas" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100"><i></i><b>Gas</b></div>
 <p class="uitleg">${matchMedia('(pointer:coarse)').matches ? 'Zet je duim op het scherm en stuur. Omhoog is stijgen.' : 'Stuur met de pijltjes of door te slepen. Gas: E en Q. Stoppen: Esc.'}</p>
 <p class="bericht" role="status" hidden></p>
-<small class="bron"><a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> van EOX IT Services GmbH (bevat bewerkte Copernicus Sentinel-gegevens 2016 en 2017), <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> · Hoogte: Mapzen en anderen</small>`;
-    el.hidden = false; const doek = this.$<HTMLCanvasElement>('canvas'); this.aarde = new Aarde(doek);
+<small class="bron"><a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> van EOX IT Services GmbH (bevat bewerkte Copernicus Sentinel-gegevens 2016 en 2017), <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> · <span class="pdok" hidden>Luchtfoto: <a href="https://www.beeldmateriaal.nl" target="_blank" rel="noopener">Beeldmateriaal Nederland</a>, CC BY 4.0 · </span>Gebouwen: <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a> © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · Hoogte: Mapzen en anderen</small>`;
+    el.hidden = false; const doek = this.$<HTMLCanvasElement>('canvas'); this.aarde = new Aarde(doek, (l, b) => thuis.nederland(l, b));
     this.p = richting(lon, klem(lat, -84, 84)); const oost = eenheid(kruis([0, 0, 1], this.p)), noord = kruis(this.p, oost); this.f = som(noord, Math.cos(koers), oost, Math.sin(koers));
     doek.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (this.loopt) this.thuis.stuk(); });
     this.kijker = new ResizeObserver(() => { this.aarde.maat(this.dpr); }); this.kijker.observe(doek); this.aarde.maat(this.dpr); this.bediening(); this.zetGas(this.gas); this.meters();
@@ -69,16 +69,17 @@ export class Vlucht {
   private vlieg(dt: number) {
     const [x, y] = this.stuur(), w = (s: number) => 1 - Math.exp(-dt * s); if (this.toetsen.has('KeyE')) this.zetGas(this.gas + dt * 0.6); if (this.toetsen.has('KeyQ')) this.zetGas(this.gas - dt * 0.6);
     // grond onder en vlak voor het toestel
-    const voor = eenheid(som(this.p, 1, this.f, Math.max(0.5, this.snelheid * 1.2) / R)), g = Math.max(this.aarde.grond(...graden(this.p)), this.aarde.grond(...graden(voor))), boven = this.hoogte - g;
-    this.vrij += (klem(boven, LAAGST * 0.6, HOOGST) - this.vrij) * w(2.5);
+    let g = 0, dak = 0; for (const t of [0, 0.6, 1.2, 1.9]) { const q = graden(eenheid(som(this.p, 1, this.f, t * Math.max(0.05, this.snelheid) / R))), h = this.aarde.grond(...q); g = Math.max(g, h); dak = Math.max(dak, h + this.aarde.gebouwen.dak(...q)); }
+    const hier = this.hoogte - g, boven = this.hoogte - Math.max(g, dak);
+    this.vrij += (klem(hier, LAAGST, HOOGST) - this.vrij) * w(2.5);
     const laag = klem((LAAGST * 2.2 - boven) / LAAGST, 0, 1), hoog = klem((this.hoogte - HOOGST * 0.8) / (HOOGST * 0.2), 0, 1);
-    let doel = y * (y > 0 ? 0.62 : 0.66); if (doel > 0) doel *= 1 - hoog; doel = doel < 0 ? doel * (1 - laag) : doel; if (boven < LAAGST) doel = Math.max(doel, 0.3);
+    let doel = y * (y > 0 ? 0.62 : 0.66); if (doel > 0) doel *= 1 - hoog; doel = doel < 0 ? doel * (1 - laag) : doel; if (boven < LAAGST) doel = Math.max(doel, klem((LAAGST - boven) / LAAGST, 0, 1) * 0.3);
     this.rol += (x * 0.95 - this.rol) * w(3.4); this.neus += (doel - this.neus) * w(2.8);
     this.snelheid += (this.vrij * 0.24 * 0.4 * 2 ** (this.gas * 3) - this.snelheid) * w(3);
     const h = this.rol * 0.8 * dt, zij = kruis(this.f, this.p); this.f = som(this.f, Math.cos(h), zij, Math.sin(h));
     const a = this.snelheid * Math.cos(this.neus) * dt / R, p = this.p; this.p = eenheid(som(p, Math.cos(a), this.f, Math.sin(a))); this.f = som(this.f, Math.cos(a), p, -Math.sin(a)); this.f = eenheid(som(this.f, 1, this.p, -punt(this.f, this.p)));
     this.hoogte = Math.min(HOOGST, this.hoogte + this.snelheid * 1.7 * Math.sin(this.neus) * dt);
-    if (boven < LAAGST) this.hoogte += (LAAGST - boven) * w(4); this.hoogte = Math.max(this.hoogte, this.aarde.grond(...graden(this.p)) + 0.35);
+    if (boven < LAAGST) this.hoogte += (LAAGST - boven) * w(3.2); this.hoogte = Math.max(this.hoogte, this.aarde.grond(...graden(this.p)) + 0.05);
   }
   private frame = (dt: number): boolean => {
     if (!this.loopt || document.hidden) return false; this.tijd += dt; this.vlieg(dt);
@@ -91,16 +92,16 @@ export class Vlucht {
     // eerst neus (x), dan opzij (y), dan hellen (z); per kolom
     const kol = (v: V3): number[] => { const a1 = [v[0], v[1] * cx - v[2] * sx, v[1] * sx + v[2] * cx], b1 = [a1[0] * cy + a1[2] * sy, a1[1], -a1[0] * sy + a1[2] * cy]; return [b1[0] * cz - b1[1] * sz, b1[0] * sz + b1[1] * cz, b1[2]]; };
     const ver = 6.6 * F / Math.min(W * 1.5, H * 0.95), beeld = W < H ? 0.16 : 0.2, licht = eenheid([punt(zon, r), punt(zon, op) + 0.35, -punt(zon, kijk) + 0.3]);
-    this.aarde.teken({ oog: [this.p[0] * a, this.p[1] * a, this.p[2] * a], r, op, kijk, F, vrij: Math.max(0.4, this.vrij), zon }, { draai: new Float32Array([...kol([1, 0, 0]), ...kol([0, 1, 0]), ...kol([0, 0, 1])]), plek: [this.rol * 0.35, -beeld * H / F * ver + this.neus * 0.45 + wieg, -ver], licht });
+    this.aarde.teken({ oog: [this.p[0] * a, this.p[1] * a, this.p[2] * a], r, op, kijk, F, vrij: Math.max(0.08, this.vrij), zon }, { draai: new Float32Array([...kol([1, 0, 0]), ...kol([0, 1, 0]), ...kol([0, 0, 1])]), plek: [this.rol * 0.35, -beeld * H / F * ver + this.neus * 0.45 + wieg, -ver], licht });
     if ((this.hudKlok -= dt) < 0) { this.hudKlok = 0.2; this.meters(); }
     if (this.tijd > 9) this.uitlegWeg();
-    this.traag = Math.max(0, this.traag + (dt > 0.024 ? 1 : -0.6)); if (this.traag > 40 && this.dpr > 1) { this.traag = 0; this.dpr = Math.max(1, this.dpr * 0.8); this.aarde.maat(this.dpr); }
+    this.traag = Math.max(0, this.traag + (dt > 0.024 ? 1 : -0.6)); if (this.traag > 40 && this.dpr > 1) { this.traag = 0; this.dpr = Math.max(1, this.dpr * 0.8); this.aarde.maat(this.dpr); this.aarde.gebouwen.bereik = Math.max(2.2, this.aarde.gebouwen.bereik * 0.85); }
     return true;
   };
   private meters() {
     const zet = (e: HTMLElement, t: string) => { if (e.textContent !== t) e.textContent = t; }, rond = (v: number) => { const m = 10 ** Math.max(1, Math.floor(Math.log10(Math.max(1, v))) - 1); return Math.round(v / m) * m; }, m = this.hoogte / REK * 1000, k = (Math.round(this.koers * 180 / Math.PI) + 360) % 360;
-    zet(this.$('[data-m=v]'), `${nf(rond(this.snelheid * 3600))} km/u`); zet(this.$('[data-m=h]'), m < 9950 ? `${nf(Math.round(m / 50) * 50)} m` : `${nf(m / 1000)} km`); zet(this.$('[data-m=k]'), `${STREEK[Math.round(k / 45) % 8]} ${k}°`); zet(this.$('.waar'), this.thuis.waar(...this.plek));
-    const b = this.$('.bericht'), mis = this.aarde.missers > 8 || !navigator.onLine; if (b.hidden === mis) { b.hidden = !mis; b.textContent = mis ? 'De satellietbeelden komen niet binnen. Controleer je internet.' : ''; }
+    zet(this.$('[data-m=v]'), `${nf(rond(this.snelheid * 3600))} km/u`); zet(this.$('[data-m=h]'), m < 995 ? `${nf(Math.round(m / 10) * 10)} m` : m < 9950 ? `${nf(Math.round(m / 50) * 50)} m` : `${nf(m / 1000)} km`); zet(this.$('[data-m=k]'), `${STREEK[Math.round(k / 45) % 8]} ${k}°`); zet(this.$('.waar'), this.thuis.waar(...this.plek));
+    this.$('.pdok').hidden = !this.aarde.fotoInBeeld; const b = this.$('.bericht'), mis = this.aarde.missers > 8 || !navigator.onLine; if (b.hidden === mis) { b.hidden = !mis; b.textContent = mis ? 'De satellietbeelden komen niet binnen. Controleer je internet.' : ''; }
   }
   stop() { this.loopt = false; this.los.abort(); this.kijker.disconnect(); this.aarde.sluit(); this.el.hidden = true; this.el.innerHTML = ''; }
 }

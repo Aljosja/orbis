@@ -273,6 +273,7 @@ export class Kaart {
   tegelBij(x: number, y: number): number {
     const l = landen.findIndex((_, i) => this.inLand(i, x, y)); return l < 0 ? l : delenVan.get(l)?.find((d) => this.inLand(d, x, y)) ?? l;
   }
+  ligtIn(l: number, x: number, y: number) { return this.inLand(l, x, y); }
   private landOp(X: number, Y: number): number {
     const H = this.H, k = this.gekozen, uit = (t: number) => { const o = ouder[t]; return o < 0 || this.los(o) ? t : o; };
     if (k >= 0) for (const t of this.open.has(k) ? delenVan.get(k)! : [k]) { const g = this.cam.grond(X, Y, H + this.lift[t].x); if (this.inLand(t, g[0], g[1])) return uit(t); }

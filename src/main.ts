@@ -98,8 +98,8 @@ async function stijgOp() {
   if (!huidig && c.z.x < 1.9) { lon = 7.6; lat = 45.75; koers = -1.45; }
   try {
     const { Vlucht } = await import('./vlieg/vlucht'); if (huidig) ga(null); toonOntdekt(false); await toonDagen(false); $('#toast').hidden = true;
-    vlucht = new Vlucht($('#vlucht'), { sluit: daal, stuk: () => { daal(); toast('Het vliegen stopte, omdat de browser te weinig geheugen had.'); }, waar: (l, b) => { const t = k.tegelBij(...naarKaart(l, b)); return t < 0 ? 'Boven zee' : ouder[t] < 0 ? tegels[t].n : `${tegels[ouder[t]].n}, ${tegels[t].n}`; } }, lon, lat, koers);
-    k.pauze = true; k.laad(1).catch(() => {}); wortel.setAttribute('data-vliegt', ''); history.pushState({ vliegen: true } satisfies Stap, '', kaal());
+    vlucht = new Vlucht($('#vlucht'), { sluit: daal, nederland: (l, b) => k.ligtIn(opIso.get('NL')!, ...naarKaart(l, b)), stuk: () => { daal(); toast('Het vliegen stopte, omdat de browser te weinig geheugen had.'); }, waar: (l, b) => { const t = k.tegelBij(...naarKaart(l, b)); return t < 0 ? 'Boven zee' : ouder[t] < 0 ? tegels[t].n : `${tegels[ouder[t]].n}, ${tegels[t].n}`; } }, lon, lat, koers);
+    k.pauze = true; k.laad(1).then(() => vlucht?.aarde.vergeet()).catch(() => {}); wortel.setAttribute('data-vliegt', ''); history.pushState({ vliegen: true } satisfies Stap, '', kaal());
   } catch (e) { console.error(e); $('#vlucht').hidden = true; toast('Vliegen lukt niet op dit apparaat of zonder internet.'); } finally { stijgtOp = false; }
 }
 /** Terug op de kaart, op de plek waar je was. */

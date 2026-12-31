@@ -40,3 +40,4 @@ Een PWA met een tastbare 2,5D-wereldkaart: elk land is een tegel op een bord. Ne
 - Ontspannen, geen simulator: snelheid groeit mee met de hoogte, loslaten trekt het toestel recht, neerstorten kan niet.
 - Een tegel die nog laadt, toont een stuk van een grovere tegel. Zo is er nooit een gat.
 - Niet gebouwd, op verzoek: opdrachten, sturen door te kantelen, geluid.
+- Steden: gebouwen van OpenStreetMap, alleen binnen 4 km en in beeld, gemaakt in een web worker. Daken nemen de kleur van de foto over. Boven Nederland luchtfoto's van PDOK vanaf tegelniveau 14; de landgrens op de kaart bepaalt waar.

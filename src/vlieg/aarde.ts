@@ -1,12 +1,14 @@
 // De echte aarde voor de vliegmodus: een bol van satelliettegels met bergen. Rekent in km vanaf het middelpunt van de aarde, in dubbele
 // precisie; de grafische kaart krijgt alleen afstanden tot de camera. Een tegel die nog laadt, toont een stuk van een grovere tegel.
 import * as S from './shaders';
+import { Gebouwen } from './gebouwen';
 
 export type V3 = [number, number, number];
 export const R = 6371; /** Bergen zijn zoveel keer zo hoog als in het echt. */ export const REK = 1.5;
-const G = Math.PI / 180, N = 32, BEELD_MAX = 14, HOOGTE_MAX = 11, DIEP = 3, FIJN = 0.5, TEGELIJK = 20, MAX_BEELD = 230, MAX_MAAS = 260, RAND = 85.0511;
+const G = Math.PI / 180, N = 32, BEELD_MAX = 14, FOTO_MAX = 19, LEEG = 1800, HOOGTE_MAX = 11, DIEP = 3, FIJN = 0.5, TEGELIJK = 20, MAX_BEELD = 310, MAX_MAAS = 300, RAND = 85.0511;
 // De laag zonder jaartal is die van 2016: de enige die de hele wereld dekt en onder CC BY valt.
 const BEELD = (z: number, x: number, y: number) => `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/${z}/${y}/${x}.jpg`;
+/** Luchtfoto's van Nederland, 25 cm per pixel. */ const FOTO = (z: number, x: number, y: number) => `https://service.pdok.nl/hwh/luchtfotorgb/wmts/v1_0/Actueel_ortho25/EPSG:3857/${z}/${x}/${y}.jpeg`;
 const HOOGTE = (z: number, x: number, y: number) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
 
 export const richting = (lon: number, lat: number): V3 => { const c = Math.cos(lat * G); return [c * Math.cos(lon * G), c * Math.sin(lon * G), Math.sin(lat * G)]; };
@@ -18,23 +20,24 @@ export const eenheid = (a: V3): V3 => { const l = Math.hypot(...a); return [a[0]
 const breedte = (v: number) => Math.atan(Math.sinh(Math.PI * (1 - 2 * v))) / G;
 const mercator = (lat: number) => (1 - Math.asinh(Math.tan(Math.max(-RAND, Math.min(RAND, lat)) * G)) / Math.PI) / 2;
 
-interface Bron { soort: 'beeld' | 'hoogte'; z: number; x: number; y: number; stand: 'nieuw' | 'bezig' | 'klaar' | 'mis'; tex?: WebGLTexture; h?: Int16Array; t: number; gebruikt: number; poging: number; weer: number; stop?: AbortController }
-interface Knoop { z: number; x: number; y: number; m: V3; r: number; s: number }
+interface Bron { soort: 'beeld' | 'hoogte'; z: number; x: number; y: number; stand: 'nieuw' | 'bezig' | 'klaar' | 'mis'; tex?: WebGLTexture; h?: Int16Array; /** luchtfoto in plaats van satelliet */ foto?: boolean; t: number; gebruikt: number; poging: number; weer: number; stop?: AbortController }
+interface Knoop { z: number; x: number; y: number; m: V3; r: number; s: number; /** Nederland: 0 niet, 1 deels, 2 helemaal */ nl: number }
 interface Maas { vao: WebGLVertexArrayObject; vbo: WebGLBuffer; m: V3; hz: number; gebruikt: number }
-type Prog = { p: WebGLProgram; u: Record<string, WebGLUniformLocation> };
+export type Prog = { p: WebGLProgram; u: Record<string, WebGLUniformLocation> };
 export interface Blik { /** plek, km */ oog: V3; r: V3; op: V3; kijk: V3; /** brandpunt in pixels */ F: number; /** km boven de grond */ vrij: number; zon: V3 }
 
 export class Aarde {
-  private gl: WebGL2RenderingContext; private P: Record<'tegel' | 'lucht' | 'papier', Prog>;
+  private gl: WebGL2RenderingContext; private P: Record<'tegel' | 'lucht' | 'papier' | 'gebouw', Prog>;
   private bronnen = new Map<string, Bron>(); private mazen = new Map<string, Maas>(); private knopen = new Map<string, Knoop>();
   private uv: WebGLBuffer; private index: WebGLBuffer; private aantal = 0; private zee: WebGLTexture; private ijs: WebGLTexture; private polen: { vao: WebGLVertexArrayObject; n: number; m: V3 }[] = [];
   private papier: { vao: WebGLVertexArrayObject; n: number };
+  gebouwen: Gebouwen; /** er is een luchtfoto in beeld */ fotoInBeeld = false;
   private frame = 0; private lopend = 0; private binnen: { b: Bron; beeld: ImageBitmap }[] = []; private weg = false; private aniso: EXT_texture_filter_anisotropic | null;
   private doek = Object.assign(document.createElement('canvas'), { width: 256, height: 256 }).getContext('2d', { willReadFrequently: true })!;
   W = 1; H = 1; /** Laatste keer dat er iets binnenkwam en het aantal missers sindsdien. */ missers = 0;
   meting = { bladen: 0, scherp: 0, driehoeken: 0, opgehaald: 0 };
 
-  constructor(private el: HTMLCanvasElement) {
+  constructor(private el: HTMLCanvasElement, private inNederland: (lon: number, lat: number) => boolean) {
     const gl = el.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' }); if (!gl) throw new Error('webgl2'); this.gl = gl;
     this.aniso = gl.getExtension('EXT_texture_filter_anisotropic');
     const prog = (v: string, f: string): Prog => {
@@ -42,7 +45,7 @@ export class Aarde {
       gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('shader: ' + gl.getAttachedShaders(p)!.map((h) => gl.getShaderInfoLog(h)).join('\n'));
       const u: Prog['u'] = {}; for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i--;) { const n = gl.getActiveUniform(p, i)!.name; u[n] = gl.getUniformLocation(p, n)!; } return { p, u };
     };
-    this.P = { tegel: prog(S.tegelV, S.tegelF), lucht: prog(S.luchtV, S.luchtF), papier: prog(S.papierV, S.papierF) };
+    this.P = { tegel: prog(S.tegelV, S.tegelF), lucht: prog(S.luchtV, S.luchtF), papier: prog(S.papierV, S.papierF), gebouw: prog(S.gebouwV, S.gebouwF) }; this.gebouwen = new Gebouwen(gl, this);
     const effen = (k: number[]) => { const t = gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([...k, 255])); return t; };
     this.zee = effen([12, 32, 66]); this.ijs = effen([226, 232, 238]);
     // rooster plus een rok rondom, die kieren tussen buren met een ander detailniveau dichtzet
@@ -76,14 +79,17 @@ export class Aarde {
 
   /* ------------------------------------------------ ophalen */
   private bron(soort: Bron['soort'], z: number, x: number, y: number): Bron {
-    const k = `${soort}/${z}/${x}/${y}`; let b = this.bronnen.get(k); if (!b) this.bronnen.set(k, b = { soort, z, x, y, stand: 'nieuw', t: 0, gebruikt: 0, poging: 0, weer: 0 }); return b;
+    const k = `${soort}/${z}/${x}/${y}`; let b = this.bronnen.get(k); if (!b) this.bronnen.set(k, b = { soort, z, x, y, foto: soort === 'beeld' && z >= BEELD_MAX && this.knoop(z, x, y).nl === 2, stand: 'nieuw', t: 0, gebruikt: 0, poging: 0, weer: 0 }); return b;
   }
   private async haal(b: Bron) {
     b.stand = 'bezig'; this.lopend++; const stop = b.stop = new AbortController(), klok = setTimeout(() => stop.abort(new Error('traag')), 15000);
     try {
-      const r = await fetch((b.soort === 'beeld' ? BEELD : HOOGTE)(b.z, b.x, b.y), { signal: stop.signal });
+      let r = await fetch((b.soort === 'hoogte' ? HOOGTE : b.foto ? FOTO : BEELD)(b.z, b.x, b.y), { signal: stop.signal });
       if (!r.ok) { b.stand = 'mis'; b.weer = r.status === 403 || r.status === 404 ? Infinity : performance.now() + 4000 * 2 ** b.poging++; if (b.weer < Infinity) this.missers++; return; }
-      const beeld = await createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); if (this.weg) { beeld.close(); return; }
+      let blob = await r.blob();
+      // net over de grens is een luchtfoto wit: dan het satellietbeeld, of een stuk van een grovere tegel
+      if (b.foto && blob.size < LEEG) { if (b.z > BEELD_MAX) { b.stand = 'mis'; b.weer = Infinity; return; } b.foto = false; r = await fetch(BEELD(b.z, b.x, b.y), { signal: stop.signal }); if (!r.ok) throw new Error('beeld'); blob = await r.blob(); }
+      const beeld = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); if (this.weg) { beeld.close(); return; }
       this.missers = 0; this.meting.opgehaald++; this.binnen.push({ b, beeld });
     } catch {
       // niet meer nodig: later gewoon opnieuw; anders steeds langer wachten
@@ -114,22 +120,29 @@ export class Aarde {
 
   /* ------------------------------------------------ hoogte */
   /** Beste hoogtetegel die er al is voor een plek (u, v tussen 0 en 1), tot en met niveau z. */
-  private hoogteBron(z: number, u: number, v: number): Bron | null {
+  hoogteBron(z: number, u: number, v: number): Bron | null {
     for (; z >= 0; z--) { const n = 2 ** z, b = this.bronnen.get(`hoogte/${z}/${Math.min(n - 1, Math.floor(u * n))}/${Math.min(n - 1, Math.floor(v * n))}`); if (b?.h) return b; } return null;
   }
-  private lees(b: Bron, u: number, v: number) {
+  lees(b: Bron, u: number, v: number) {
     const n = 2 ** b.z, x = Math.max(0, Math.min(255, (u * n - b.x) * 256 - 0.5)), y = Math.max(0, Math.min(255, (v * n - b.y) * 256 - 0.5)), i = Math.min(254, Math.floor(x)), j = Math.min(254, Math.floor(y)), a = x - i, c = y - j, h = b.h!, k = j * 256 + i;
     return ((h[k] * (1 - a) + h[k + 1] * a) * (1 - c) + (h[k + 256] * (1 - a) + h[k + 257] * a) * c) / 1000 * REK;
   }
   /** Hoogte van de grond in km zoals getekend. */
   grond(lon: number, lat: number) { const u = (lon + 180) / 360, v = mercator(lat), b = this.hoogteBron(HOOGTE_MAX, u, v); return b ? this.lees(b, u, v) : 0; }
 
+  /** Hoogte van de grond midden in een tegel op niveau 14. */
+  lees2(x: number, y: number) { const u = (x + 0.5) / 16384, v = (y + 0.5) / 16384, b = this.hoogteBron(HOOGTE_MAX, u, v); return b ? this.lees(b, u, v) : 0; }
+  scherpeFoto(z: number, x: number, y: number) { return this.knoop(z, x, y).nl === 2; }
+  /** De landgrenzen zijn preciezer geworden: bepaal opnieuw wat in Nederland ligt. */
+  vergeet() { this.knopen.clear(); }
+
   /* ------------------------------------------------ tegels */
   private knoop(z: number, x: number, y: number): Knoop {
     const k = `${z}/${x}/${y}`; let q = this.knopen.get(k); if (q) return q;
     const n = 2 ** z, l0 = x / n * 360 - 180, l1 = (x + 1) / n * 360 - 180, b0 = breedte(y / n), b1 = breedte((y + 1) / n), lm = (l0 + l1) / 2, bm = (b0 + b1) / 2, c = richting(lm, bm), m = som(c, R, c, 0); let r = 0;
     for (const l of [l0, lm, l1]) for (const b of [b0, bm, b1]) { const p = richting(l, b); r = Math.max(r, R * Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2])); }
-    this.knopen.set(k, q = { z, x, y, m, r, s: 2 * Math.PI * R * Math.cos(bm * G) / n }); return q;
+    let nl = 0; if (z >= BEELD_MAX && l0 > 3.2 && l1 < 7.4 && b0 < 53.7 && b1 > 50.7) { let t = 0; for (const l of [l0, lm, l1]) for (const b of [b0, bm, b1]) if (this.inNederland(l, b)) t++; nl = t === 9 ? 2 : t ? 1 : 0; }
+    this.knopen.set(k, q = { z, x, y, nl, m, r, s: 2 * Math.PI * R * Math.cos(bm * G) / n }); return q;
   }
   private maas(q: Knoop, mag: boolean): Maas {
     const gl = this.gl, k = `${q.z}/${q.x}/${q.y}`, n = 2 ** q.z, b = this.hoogteBron(Math.max(0, Math.min(HOOGTE_MAX, q.z - DIEP)), (q.x + 0.5) / n, (q.y + 0.5) / n), hz = b ? b.z : -1; let m = this.mazen.get(k);
@@ -151,24 +164,22 @@ export class Aarde {
     gl.bindBuffer(gl.ARRAY_BUFFER, m.vbo); gl.bufferData(gl.ARRAY_BUFFER, v, gl.DYNAMIC_DRAW); m.hz = hz; return m;
   }
   /** De tegels die nu in beeld horen, elk zo fijn als de afstand vraagt; onderweg wordt genoteerd wat er opgehaald moet worden. */
-  private kies(c: Blik, horizon: number) {
+  private kies(c: Blik, horizon: number, inBeeld: (d: V3, r: number) => boolean) {
     const bladen: Knoop[] = [], vraag: { b: Bron; w: number }[] = [], hoogtes = new Map<Bron, number>(), op = eenheid(c.oog), laag: V3 = som(op, R + c.vrij, op, 0);
-    const tx = this.W / 2 / c.F, ty = this.H / 2 / c.F, nx = Math.hypot(1, tx), ny = Math.hypot(1, ty);
     const ga = (z: number, x: number, y: number) => {
-      const q = this.knoop(z, x, y), d: V3 = som(q.m, 1, c.oog, -1), af = Math.hypot(...d), ruim = q.r + 9 * REK;
-      if (z > 1) {
-        const diep = punt(d, c.kijk); if (af - ruim > horizon || diep < -ruim || (Math.abs(punt(d, c.r)) - diep * tx) / nx > ruim || (Math.abs(punt(d, c.op)) - diep * ty) / ny > ruim) return;
-      }
+      const q = this.knoop(z, x, y), d: V3 = som(q.m, 1, c.oog, -1), af = Math.hypot(...d), ruim = q.r + (q.nl ? 0.6 : 9 * REK);
+      if (z > 1 && (af - ruim > horizon || !inBeeld(d, ruim))) return;
       // hoe schuiner je op een tegel kijkt, hoe grover hij mag zijn
-      const ver = Math.max(c.vrij, Math.hypot(...som(q.m, 1, laag, -1)) - 0.7 * q.r), w = q.s / ver * Math.max(0.42, (c.vrij / ver) ** 0.35), splits = z < 2 || (z < BEELD_MAX && w > FIJN);
+      const ver = Math.max(c.vrij, Math.hypot(...som(q.m, 1, laag, -1)) - 0.7 * q.r), w = q.s / ver * Math.max(0.42, (c.vrij / ver) ** 0.35), splits = z < 2 || (z < (q.nl ? FOTO_MAX : BEELD_MAX) && w > (z < BEELD_MAX ? FIJN : 0.7));
       // van de tussenniveaus is de helft genoeg als voorlopig beeld
-      if (z >= 2 && (!splits || z % 2 === 0)) { const b = this.bron('beeld', z, x, y); b.gebruikt = this.frame; if (b.stand !== 'klaar') vraag.push({ b, w }); }
+      if (z >= 2 && (!splits || z % 2 === 0) && (z <= BEELD_MAX || q.nl === 2)) { const b = this.bron('beeld', z, x, y); b.gebruikt = this.frame; if (b.stand !== 'klaar') vraag.push({ b, w }); }
       if (splits) { for (let k = 0; k < 4; k++) ga(z + 1, 2 * x + (k & 1), 2 * y + (k >> 1)); return; }
       bladen.push(q); const e = Math.min(DIEP, z), hz = Math.min(HOOGTE_MAX, z - e), f = 2 ** (z - hz), b = this.bron('hoogte', hz, Math.floor(x / f), Math.floor(y / f)); b.gebruikt = this.frame; if (b.stand !== 'klaar') hoogtes.set(b, Math.max(hoogtes.get(b) ?? 0, w * 4));
     };
     ga(0, 0, 0);
     // een grove hoogtetegel eerst, zodat het vliegtuig nooit door een berg vliegt die nog moet laden
     { const [l, a] = graden(op), z = 6, n = 2 ** z, b = this.bron('hoogte', z, Math.min(n - 1, Math.floor((l + 180) / 360 * n)), Math.min(n - 1, Math.floor(mercator(a) * n))); b.gebruikt = this.frame; if (b.stand !== 'klaar') hoogtes.set(b, 1e3); }
+    for (const [z, x, y] of this.gebouwen.wensen()) { const b = this.bron('beeld', z, x, y); b.gebruikt = this.frame; if (b.stand !== 'klaar') vraag.push({ b, w: 0.6 }); }
     for (const [b, w] of hoogtes) vraag.push({ b, w });
     const nu = performance.now(); vraag.sort((a, b) => b.w - a.w);
     for (const { b } of vraag) { if (this.lopend >= TEGELIJK) break; if (b.stand === 'nieuw' || (b.stand === 'mis' && b.weer < nu)) this.haal(b); }
@@ -178,24 +189,32 @@ export class Aarde {
 
   teken(c: Blik, papier: { draai: Float32Array; plek: V3; licht: V3 } | null) {
     const { gl, P } = this, op = eenheid(c.oog), h = Math.max(0.05, Math.hypot(...c.oog) - R); this.frame++; this.verwerk();
-    const kim = Math.sqrt(h * (2 * R + h)), dip = Math.acos(R / (R + h)), ruimte = Math.min(1, Math.max(0, (Math.log(h) - Math.log(18)) / (Math.log(260) - Math.log(18)))), bladen = this.kies(c, kim + 200);
-    const n = Math.max(0.02, c.vrij * 0.12), v = kim + 900, sx = 2 * c.F / this.W, sy = 2 * c.F / this.H, A = (v + n) / (v - n), B = -2 * v * n / (v - n), M = new Float32Array(16);
+    const tx = this.W / 2 / c.F, ty = this.H / 2 / c.F, nx = Math.hypot(1, tx), ny = Math.hypot(1, ty), inBeeld = (d: V3, r: number) => { const z = punt(d, c.kijk); return z > -r && (Math.abs(punt(d, c.r)) - z * tx) / nx < r && (Math.abs(punt(d, c.op)) - z * ty) / ny < r; };
+    this.gebouwen.kies(c, inBeeld);
+    const kim = Math.sqrt(h * (2 * R + h)), dip = Math.acos(R / (R + h)), ruimte = Math.min(1, Math.max(0, (Math.log(h) - Math.log(18)) / (Math.log(260) - Math.log(18)))), bladen = this.kies(c, kim + 200, inBeeld);
+    const n = Math.max(0.008, c.vrij * 0.07), v = kim + 900, sx = 2 * c.F / this.W, sy = 2 * c.F / this.H, A = (v + n) / (v - n), B = -2 * v * n / (v - n), M = new Float32Array(16);
     for (let i = 0; i < 3; i++) { M[4 * i] = sx * c.r[i]; M[4 * i + 1] = sy * c.op[i]; M[4 * i + 2] = A * c.kijk[i]; M[4 * i + 3] = c.kijk[i]; } M[14] = B;
     const hemel = (u: Prog['u']) => { gl.uniform3fv(u.uBoven, op); gl.uniform3fv(u.uZon, c.zon); gl.uniform1f(u.uDip, dip); gl.uniform1f(u.uRuimte, ruimte); };
     gl.viewport(0, 0, this.el.width, this.el.height); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.clear(gl.DEPTH_BUFFER_BIT);
     { const u = P.tegel.u; gl.useProgram(P.tegel.p); hemel(u); gl.uniformMatrix4fv(u.uM, false, M); gl.uniform1i(u.uNieuw, 0); gl.uniform1i(u.uOud, 1); gl.uniform1f(u.uZicht, kim * 0.62 + 12); gl.uniform1f(u.uNevel, 0.97 - 0.42 * ruimte);
-      const nu = performance.now(); let bouw = 10, scherp = 0; const bind = (e: number, t: WebGLTexture) => { gl.activeTexture(gl.TEXTURE0 + e); gl.bindTexture(gl.TEXTURE_2D, t); };
+      const nu = performance.now(); let bouw = 10, scherp = 0; this.fotoInBeeld = false; const fel = (b?: Bron) => b?.foto ? 0.12 : 0.95; const bind = (e: number, t: WebGLTexture) => { gl.activeTexture(gl.TEXTURE0 + e); gl.bindTexture(gl.TEXTURE_2D, t); };
       for (const q of bladen) {
         const k = this.mazen.get(`${q.z}/${q.x}/${q.y}`), hz = k?.hz, m = this.maas(q, bouw > 0); if (hz !== m.hz) bouw--; m.gebruikt = this.frame;
-        const b = this.bron('beeld', q.z, q.x, q.y); let mix = b.tex ? Math.min(1, (nu - b.t) / 350) : 0; if (b.tex) scherp++;
+        const b = this.bron('beeld', q.z, q.x, q.y); let mix = b.tex ? Math.min(1, (nu - b.t) / 350) : 0; if (b.tex) scherp++; let felOud = 0.95;
         let oud: WebGLTexture = this.zee, deel = [0, 0, 1];
-        if (mix < 1) for (let z = q.z - 1; z >= 2; z--) { const f = 2 ** (q.z - z), o = this.bronnen.get(`beeld/${z}/${Math.floor(q.x / f)}/${Math.floor(q.y / f)}`); if (o?.tex) { oud = o.tex; deel = [(q.x % f) / f, (q.y % f) / f, 1 / f]; break; } }
-        bind(0, b.tex ?? this.zee); bind(1, oud); gl.uniform1f(u.uMix, mix); gl.uniform3f(u.uDeel, deel[0], deel[1], deel[2]);
+        if (mix < 1) for (let z = q.z - 1; z >= 2; z--) { const f = 2 ** (q.z - z), o = this.bronnen.get(`beeld/${z}/${Math.floor(q.x / f)}/${Math.floor(q.y / f)}`); if (o?.tex) { oud = o.tex; felOud = fel(o); deel = [(q.x % f) / f, (q.y % f) / f, 1 / f]; break; } }
+        bind(0, b.tex ?? this.zee); bind(1, oud); gl.uniform1f(u.uMix, mix); gl.uniform2f(u.uFel, fel(b), felOud); if (b.foto) this.fotoInBeeld = true; gl.uniform3f(u.uDeel, deel[0], deel[1], deel[2]);
         gl.uniform3f(u.uO, m.m[0] - c.oog[0], m.m[1] - c.oog[1], m.m[2] - c.oog[2]); gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, this.aantal, gl.UNSIGNED_SHORT, 0);
       }
-      bind(0, this.ijs); bind(1, this.ijs); gl.uniform1f(u.uMix, 1);
+      bind(0, this.ijs); bind(1, this.ijs); gl.uniform2f(u.uFel, 0, 0); gl.uniform1f(u.uMix, 1);
       for (const p of this.polen) if (Math.hypot(...som(p.m, 1, c.oog, -1)) < kim + 1000) { gl.uniform3f(u.uO, p.m[0] - c.oog[0], p.m[1] - c.oog[1], p.m[2] - c.oog[2]); gl.bindVertexArray(p.vao); gl.vertexAttrib2f(1, 0.5, 0.5); gl.drawArrays(gl.TRIANGLES, 0, p.n); }
       Object.assign(this.meting, { bladen: bladen.length, scherp, driehoeken: bladen.length * this.aantal / 3 }); }
+    { const u = P.gebouw.u; gl.useProgram(P.gebouw.p); hemel(u); gl.uniformMatrix4fv(u.uM, false, M); gl.uniform1i(u.uOud, 1); gl.uniform1f(u.uRek, REK); gl.uniform3fv(u.uLicht, c.zon); gl.uniform1f(u.uZicht, kim * 0.62 + 12); gl.uniform1f(u.uNevel, 0.97 - 0.42 * ruimte); gl.activeTexture(gl.TEXTURE1);
+      this.gebouwen.teken(c, P.gebouw, inBeeld, (z, x, y) => {
+        // de beste foto die er is; de kleurplek staat in delen van een tegel op niveau 14
+        for (let q = z; q >= 2; q--) { const f = 2 ** (q - z), X = Math.floor(x * f), Y = Math.floor(y * f), b = this.bronnen.get(`beeld/${q}/${X}/${Y}`); if (!b?.tex) continue; const s = 2 ** (q - BEELD_MAX), t = 2 ** (BEELD_MAX - z); gl.bindTexture(gl.TEXTURE_2D, b.tex); gl.uniform3f(u.uDeel, Math.floor(x * t) * s - X, Math.floor(y * t) * s - Y, s); gl.uniform2f(u.uFel, 0, b.foto ? 0.12 : 0.95); return; }
+        gl.bindTexture(gl.TEXTURE_2D, this.zee); gl.uniform3f(u.uDeel, 0, 0, 1);
+      }); gl.activeTexture(gl.TEXTURE0); }
     { const u = P.lucht.u, x = this.W / 2 / c.F, y = this.H / 2 / c.F; gl.useProgram(P.lucht.p); hemel(u); gl.uniform3f(u.uR, c.r[0] * x, c.r[1] * x, c.r[2] * x); gl.uniform3f(u.uOp, c.op[0] * y, c.op[1] * y, c.op[2] * y); gl.uniform3fv(u.uKijk, c.kijk); gl.bindVertexArray(null); gl.drawArrays(gl.TRIANGLES, 0, 3); }
     if (papier) {
       const u = P.papier.u, Q = new Float32Array([sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, -1.02, -1, 0, 0, -0.4, 0]); gl.clear(gl.DEPTH_BUFFER_BIT); gl.useProgram(P.papier.p); gl.uniformMatrix4fv(u.uM, false, Q); gl.uniformMatrix3fv(u.uDraai, false, papier.draai); gl.uniform3fv(u.uPlek, papier.plek); gl.uniform3fv(u.uLicht, papier.licht);
@@ -203,5 +222,5 @@ export class Aarde {
     }
     if (this.frame % 20 === 0) this.ruimOp();
   }
-  sluit() { this.weg = true; for (const b of this.bronnen.values()) b.stop?.abort(); this.gl.getExtension('WEBGL_lose_context')?.loseContext(); }
+  sluit() { this.weg = true; this.gebouwen.sluit(); for (const b of this.bronnen.values()) b.stop?.abort(); this.gl.getExtension('WEBGL_lose_context')?.loseContext(); }
 }

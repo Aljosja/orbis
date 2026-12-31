@@ -46,9 +46,17 @@ const png = (rgb) => {
   const crc = (b) => { let c = ~0; for (const q of b) { c ^= q; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; } return ~c >>> 0; };
   const stuk = (t, d) => { const k = Buffer.concat([Buffer.from(t), d]), u = Buffer.alloc(k.length + 8); u.writeUInt32BE(d.length, 0); k.copy(u, 4); u.writeUInt32BE(crc(k), k.length + 4); return u; };
   const kop = Buffer.alloc(13); kop.writeUInt32BE(256, 0); kop.writeUInt32BE(256, 4); kop[8] = 8; kop[9] = 2; const rij = Buffer.concat([Buffer.from([0]), Buffer.alloc(768, Buffer.from(rgb))]);
-  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), stuk('IHDR', kop), stuk('IDAT', zlib.deflateSync(Buffer.concat(Array(256).fill(rij)))), stuk('IEND', Buffer.alloc(0))]);
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), stuk('IHDR', kop), stuk('tEXt', Buffer.alloc(2500, 'vulling\0')), stuk('IDAT', zlib.deflateSync(Buffer.concat(Array(256).fill(rij)))), stuk('IEND', Buffer.alloc(0))]);
 };
-const nepTegels = async (p) => { const n = { beeld: 0, hoogte: 0 }, geef = (soort, b) => (r) => { n[soort]++; return r.fulfill({ contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: b }); }; await p.route('https://tiles.maps.eox.at/**', geef('beeld', png([60, 90, 50]))); await p.route('https://s3.amazonaws.com/elevation-tiles-prod/**', geef('hoogte', png([135, 208, 0]))); return n; };
+/** Vectortegel met één blok van 60 m hoog, midden in elke tegel. */
+const pbf = () => {
+  const vi = (n) => { const u = []; do { u.push((n & 127) | (n > 127 ? 128 : 0)); n = Math.floor(n / 128); } while (n); return Buffer.from(u); }, veld = (nr, b) => Buffer.concat([vi(nr * 8 + 2), vi(b.length), b]), getal = (nr, n) => Buffer.concat([vi(nr * 8), vi(n)]), zig = (n) => (n < 0 ? -2 * n - 1 : 2 * n);
+  const vorm = Buffer.concat([9, zig(1000), zig(1000), 26, zig(2000), 0, 0, zig(2000), zig(-2000), 0, 15].map(vi)), pand = Buffer.concat([veld(2, Buffer.from([0, 0])), getal(3, 3), veld(4, vorm)]);
+  return veld(3, Buffer.concat([getal(15, 2), veld(1, Buffer.from('building')), veld(2, pand), veld(3, Buffer.from('render_height')), veld(4, getal(6, 120)), getal(5, 4096)]));
+};
+const nepTegels = async (p) => { const n = { beeld: 0, hoogte: 0, foto: 0, stad: 0, fotoLeeg: false }, cors = { 'access-control-allow-origin': '*' }, foto = png([110, 110, 100]);
+  await p.route('https://tiles.openfreemap.org/**', (r) => r.request().url().endsWith('.pbf') ? (n.stad++, r.fulfill({ headers: cors, contentType: 'application/x-protobuf', body: pbf() })) : r.fulfill({ headers: cors, json: { tiles: ['https://tiles.openfreemap.org/planet/nep/{z}/{x}/{y}.pbf'] } }));
+  await p.route('https://service.pdok.nl/**', (r) => { n.foto++; return r.fulfill({ contentType: 'image/jpeg', headers: cors, body: n.fotoLeeg ? Buffer.alloc(900) : foto }); }); const geef = (soort, b) => (r) => { n[soort]++; return r.fulfill({ contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: b }); }; await p.route('https://tiles.maps.eox.at/**', geef('beeld', png([60, 90, 50]))); await p.route('https://s3.amazonaws.com/elevation-tiles-prod/**', geef('hoogte', png([135, 208, 0]))); return n; };
 const vlucht = (p) => p.evaluate(() => { const v = wereldkaart.vlucht; return v && { plek: v.plek, koers: v.koers, hoogte: v.hoogte, gas: v.gas, rol: v.rol, neus: v.neus, snelheid: v.snelheid, grond: v.aarde.grond(...v.plek), meting: v.aarde.meting }; });
 const stijgOp = async (p) => { await p.tap('#vlieg'); await p.waitForFunction(() => wereldkaart.vlucht?.aarde.meting.scherp > 5 && wereldkaart.vlucht.aarde.grond(...wereldkaart.vlucht.plek) > 2.9, null, { timeout: 30000 }); };
 
@@ -69,7 +77,7 @@ const groepen = {
     // omhoog is stijgen
     a = await vlucht(p); await druk('touchStart', [[110, 600, 1]]); await druk('touchMove', [[110, 545, 1]]); await p.waitForTimeout(1200); v = await vlucht(p); assert.ok(v.hoogte > a.hoogte + 0.5, `stijgt (${a.hoogte} → ${v.hoogte})`);
     // en duiken eindigt nooit in de grond
-    await druk('touchMove', [[110, 690, 1]]); let laagst = 99; for (let i = 0; i < 40; i++) { await p.waitForTimeout(200); v = await vlucht(p); laagst = Math.min(laagst, v.hoogte - v.grond); } assert.ok(laagst > 0.34 && laagst < 3.5, `blijft net boven de grond (${laagst})`); await druk('touchEnd', []);
+    await druk('touchMove', [[110, 690, 1]]); let laagst = 99; for (let i = 0; i < 60; i++) { await p.waitForTimeout(200); v = await vlucht(p); laagst = Math.min(laagst, v.hoogte - v.grond); } assert.ok(laagst > 0.049 && laagst < 2.5, `blijft net boven de grond (${laagst})`); await druk('touchEnd', []);
     // het gas is ook met het toetsenbord te bedienen
     await p.focus('.gas'); const g0 = (await vlucht(p)).gas; await p.keyboard.press('ArrowDown'); assert.ok((await vlucht(p)).gas < g0);
     // over de pool en de datumgrens heen
@@ -83,6 +91,20 @@ const groepen = {
     await stijgOp(p).catch(() => {}); await p.reload(); await p.waitForSelector('html[data-klaar]'); assert.ok(await p.locator('#vlucht').isHidden()); assert.equal(await p.evaluate(() => history.state?.vliegen), undefined);
     // zonder internet: een melding in plaats van een lege wereld
     await p.context().setOffline(true); await p.tap('#vlieg'); assert.ok((await p.locator('#toast').innerText()).includes('internet')); await p.context().setOffline(false); assert.deepEqual(p.fouten, []);
+  },
+  async vliegstad() {
+    const p = await open(MOBIEL), n = await nepTegels(p), naar = (lon, lat, h) => p.evaluate(([lon, lat, h]) => { const v = wereldkaart.vlucht, t = Math.PI / 180, c = Math.cos(lat * t); v.p = [c * Math.cos(lon * t), c * Math.sin(lon * t), Math.sin(lat * t)]; v.f = [-Math.sin(lon * t), Math.cos(lon * t), 0]; v.hoogte = h; v.vrij = h - 3; v.neus = v.rol = 0; v.zetGas(0.3); }, [lon, lat, h]);
+    const stad = () => p.waitForFunction(() => { const a = wereldkaart.vlucht.aarde; return a.gebouwen.meting.driehoeken > 0 && a.lopend === 0; }, null, { timeout: 40000 }), dak = () => p.evaluate(() => { const v = wereldkaart.vlucht; return v.aarde.grond(...v.plek) + v.aarde.gebouwen.dak(...v.plek); });
+    await p.waitForFunction(() => wereldkaart.kaart.laad(1).then(() => true)); await stijgOp(p); assert.equal(n.stad, 0, 'hoog in de lucht geen gebouwen ophalen'); assert.equal(n.foto, 0);
+    // Parijs: wel gebouwen, geen Nederlandse luchtfoto
+    await naar(2.35, 48.857, 3.6); await stad(); assert.ok(n.stad > 0); assert.equal(n.foto, 0, 'buiten Nederland geen luchtfoto'); assert.ok(await p.locator('#vlucht .pdok').isHidden());
+    // net buiten het bereik van de luchtfoto zijn tegels leeg: dan het satellietbeeld
+    n.fotoLeeg = true; await naar(6.1, 52.2, 3.6); await stad(); assert.ok(n.foto > 0); assert.equal(await p.evaluate(() => [...wereldkaart.vlucht.aarde.bronnen.values()].some((b) => b.foto && b.stand === 'klaar')), false);
+    // Amsterdam: luchtfoto met bronvermelding
+    n.fotoLeeg = false; await naar(4.9, 52.37, 3.4); await stad(); await p.waitForFunction(() => !document.querySelector('.pdok').hidden); await beeld(p, 'vliegen-stad'); assert.ok(await p.evaluate(() => Math.max(...[...wereldkaart.vlucht.aarde.bronnen.values()].filter((b) => b.tex).map((b) => b.z)) > 15), 'scherper dan de satelliet');
+    // midden op een blok: het vliegtuigje wipt erbovenop, ook als je blijft duiken
+    await p.keyboard.down('ArrowDown'); await p.evaluate(() => { const v = wereldkaart.vlucht; v.zetGas(1); }); let op = 0; for (let i = 0; i < 40; i++) { await p.waitForTimeout(150); const d = await dak(), v = await vlucht(p); if (d > v.grond + 0.05 && i > 8) { op++; assert.ok(v.hoogte > d, `boven het dak (${v.hoogte} > ${d})`); } } await p.keyboard.up('ArrowDown'); assert.ok(op > 0, 'vloog over een dak');
+    assert.ok((await vlucht(p)).hoogte - 3 < 1, 'echt laag'); assert.deepEqual(p.fouten, []);
   },
   async vliegtoetsen() {
     const p = await open({ ...BREED, colorScheme: 'dark' }); await nepTegels(p); await kijk(p, 20, 0, 4); await p.click('#vlieg'); await p.waitForFunction(() => wereldkaart.vlucht?.aarde.meting.scherp > 5);
